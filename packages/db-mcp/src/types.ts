@@ -80,6 +80,10 @@ export interface JourneyLeg {
   /** Train name, or "WALK" for a footpath between platforms/stations. */
   trainName: string;
   mode: string;
+  /** Run number, e.g. "107"; absent for walks and most trams. */
+  trainNumber?: string;
+  /** How this train usually does on arrival at the end of this leg. */
+  usual?: UsualOdds;
   /** Present for transit legs; input to get_train_status. */
   tripId?: string;
   from: Station;
@@ -210,6 +214,55 @@ export interface RouteCountries {
     stops: string[];
   }>;
   reason?: string;
+}
+
+/** How a train did over the past months. Percentages are in steps of 5. */
+export interface UsualOdds {
+  /** This very train, its line at this station, or all trains of its kind. */
+  basis: "train" | "line" | "kind";
+  runs: number;
+  /** e.g. "Sep–Nov 2026" */
+  period: string;
+  /** Chance to run and be less than 6 minutes late (DB's own rule). */
+  onTimePercent: number;
+  within15Percent: number;
+  typicalDelayMinutes?: number;
+  oneInTenLaterThanMinutes?: number;
+  cancelledRuns?: number;
+}
+
+/** How likely the train is on time at a stop. */
+export interface OnTimeOdds {
+  status: "running" | "usual" | "line-now" | "unknown";
+  atStation?: string;
+  reason?: string;
+  /** What became of trains this late, this long before a later stop. */
+  running?: {
+    delayNowMinutes: number;
+    minutesAhead: number;
+    cases: number;
+    onTimePercent: number;
+    within15Percent: number;
+    /** The middle 8 in 10 cases. */
+    likelyDelayMinutes: { low: number; high: number };
+  };
+  usual?: UsualOdds;
+  /** Trams and U-Bahn have no history: the line's vehicles on the road now. */
+  lineNow?: { running: number; onTime: number; worstDelayMinutes: number };
+}
+
+/** Cancelled stops and what they mean for the run. */
+export interface RouteChanges {
+  changed: boolean;
+  /** The train does not stop where the user boards. */
+  boardingStopCancelled?: boolean;
+  /** First stop served, when the start of the route is cancelled. */
+  startsAt?: string;
+  /** Last stop served, when the end of the route is cancelled. */
+  endsEarlyAt?: string;
+  plannedEnd?: string;
+  /** Cancelled stops between the first and last served one. */
+  skippedStops: string[];
 }
 
 /** A train that may be holding the user's train up, with the evidence. */

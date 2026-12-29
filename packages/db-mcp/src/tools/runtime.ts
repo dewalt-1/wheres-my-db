@@ -15,7 +15,7 @@ export function asResult(res: SourcedResponse<unknown>): CallToolResult {
   if (res.mapUrl) meta.mapUrl = res.mapUrl;
   const body = { data: res.data, _meta: meta };
   const content: CallToolResult["content"] = [
-    { type: "text", text: JSON.stringify(body, null, 2) },
+    { type: "text", text: JSON.stringify(body) },
   ];
   // A second block keeps the diagram's real line breaks, ready to paste.
   if (res.diagram) {

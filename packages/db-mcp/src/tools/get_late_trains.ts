@@ -13,9 +13,27 @@ const Input = z.object({
   minDelayMinutes: z.number().min(0).optional(),
 });
 
+/** Enough to answer with; a big area has hundreds, which overflowed agents. */
+const MAX_LISTED = 20;
+
+type LateTrain = Pick<
+  TrainInArea,
+  "tripId" | "trainName" | "mode" | "fromStation" | "toStation" | "delayMinutes" | "delayGainedOnSegmentMinutes" | "likelyStuck" | "feedsDisagree" | "realTime"
+>;
+
 interface LateTrainsData {
   trainsChecked: number;
-  lateTrains: TrainInArea[];
+  lateCount: number;
+  likelyStuckCount: number;
+  /** Late trains per kind, e.g. { SUBURBAN: 20, TRAM: 10 }. */
+  lateByMode: Record<string, number>;
+  /** The worst ones only; the counts above cover all of them. */
+  lateTrains: LateTrain[];
+}
+
+function listed(t: TrainInArea): LateTrain {
+  const { tripId, trainName, mode, fromStation, toStation, delayMinutes, delayGainedOnSegmentMinutes, likelyStuck, feedsDisagree, realTime } = t;
+  return { tripId, trainName, mode, fromStation, toStation, delayMinutes, delayGainedOnSegmentMinutes, likelyStuck, feedsDisagree, realTime };
 }
 
 export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsInArea">) {
@@ -23,7 +41,7 @@ export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsI
     spec: {
       name: "get_late_trains",
       description:
-        "List trains currently running late around a point (station coordinates from resolve_station), worst first. Each has an estimated position, predicted delay at its next stop, and likelyStuck=true when it is losing 10+ minutes between two stops (an inference, not a confirmed standstill). feedsDisagree=true means two data sources report this run with clearly different delays or positions; say so rather than picking one. Also returns a text diagram and a link to a live map of the area. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. Give the map link straight away. Default radius 40 km, default minimum delay 5 min.",
+        "Trains currently running late around a point (station coordinates from resolve_station). lateCount, likelyStuckCount and lateByMode count all of them; lateTrains lists the worst 20. Each has the two stops it is between, its predicted delay at its next stop, and likelyStuck=true when it is losing 10+ minutes between two stops (an inference, not a confirmed standstill). feedsDisagree=true means two data sources report this run with clearly different delays or positions; say so rather than picking one. Also returns a text diagram and a link to a live map of the area. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. Give the map link straight away. Default radius 40 km, default minimum delay 5 min.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -51,8 +69,16 @@ export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsI
       const lateTrains = trains
         .filter((t) => t.delayMinutes >= minDelay)
         .sort((a, b) => b.delayMinutes - a.delayMinutes);
+      const lateByMode: Record<string, number> = {};
+      for (const t of lateTrains) lateByMode[t.mode] = (lateByMode[t.mode] ?? 0) + 1;
       return {
-        data: { trainsChecked: trains.length, lateTrains },
+        data: {
+          trainsChecked: trains.length,
+          lateCount: lateTrains.length,
+          likelyStuckCount: lateTrains.filter((t) => t.likelyStuck).length,
+          lateByMode,
+          lateTrains: lateTrains.slice(0, MAX_LISTED).map(listed),
+        },
         source: "transitous",
         diagram: renderLateTrains(lateTrains, { trainsChecked: trains.length }),
         mapUrl: areaMapUrl(lat, lon, radius, minDelay),

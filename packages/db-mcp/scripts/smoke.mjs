@@ -38,7 +38,7 @@ if (koeln) {
   const first = board?.[0];
   if (first) {
     await check("find_train", "find_train", { name: first.trainName, stationId: koeln.id }, (d) => `${d.length} run(s) of ${first.trainName}`);
-    await check("get_train_status", "get_train_status", { tripId: first.tripId }, (d) => `${d.name}: ${d.stopovers.length} stops, live=${d.realTime}, culprit: ${d.culprit.status}${d.culprit.reason ? ` (${d.culprit.reason})` : ""}, countries: ${d.countries.status}, line ahead: ${d.lineAhead.status}${d.lineAhead.reason ? ` (${d.lineAhead.reason})` : ""}`);
+    await check("get_train_status", "get_train_status", { tripId: first.tripId }, (d) => `${d.name}: ${d.stopovers.length} stops, live=${d.realTime}, odds: ${d.odds.status}, culprit: ${d.culprit.status}${d.culprit.reason ? ` (${d.culprit.reason})` : ""}, countries: ${d.countries.status}, line ahead: ${d.lineAhead.status}${d.lineAhead.reason ? ` (${d.lineAhead.reason})` : ""}`);
   }
   // Optional DB notices: only checked when a DB API key is configured.
   const dbTrain = board?.find((d) => ["HIGHSPEED_RAIL", "LONG_DISTANCE", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN"].includes(d.mode));
@@ -53,7 +53,7 @@ if (koeln) {
   if (frankfurt) {
     await check("plan_journey", "plan_journey", { fromStationId: koeln.id, toStationId: frankfurt.id }, (d) => `${d.length} options, ${d.reduce((n, o) => n + o.riskyTransfers.length, 0)} risky transfer(s)`);
   }
-  await check("get_late_trains", "get_late_trains", { lat: koeln.lat, lon: koeln.lon }, (d) => `${d.trainsChecked} trains checked, ${d.lateTrains.length} late, ${d.lateTrains.filter((t) => t.likelyStuck).length} likely stuck`);
+  await check("get_late_trains", "get_late_trains", { lat: koeln.lat, lon: koeln.lon }, (d) => `${d.trainsChecked} trains checked, ${d.lateCount} late, ${d.lateTrains.filter((t) => t.likelyStuck).length} likely stuck`);
   await check("get_weather_risk", "get_weather_risk", { lat: koeln.lat, lon: koeln.lon }, (d) => {
     if (d.warningsUnavailable) throw new Error("weather service unreachable");
     return `${d.warnings.length} warning(s) for Köln`;

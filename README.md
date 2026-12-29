@@ -77,6 +77,7 @@ Both are independently testable. Both ship in this repo.
 ## What's interesting under the hood
 
 - **It looks at the trains ahead of yours.** Trains can't overtake between two stops. If a train ahead of yours is held or slow on a stretch yours still has to pass, the tool works out when it will clear and what that means for your arrival, so you get "Officially 5 min late at Köln Hbf; RE 5 ahead is held near Bonn, so expect about 15–20 min late" instead of just the official figure. It needs no account or key.
+- **It knows how likely your train is on time.** From 43 million stops of past DB data: how often this very train is on time at your stop, and, once it is late, how often trains like it caught up. "About 70%, from 83 runs of this train", or "15 min late now: under 10% to be back on time within the hour". For trams and U-Bahn there is no such archive, so there it says how the line is running right now.
 - **It looks for the train holding yours up.** When your train is 10+ minutes late, it checks the trains on the same stretch, which of them are really ahead of yours, and whether a fault is reported on one. It gives suspects with the evidence, says so when it can't tell, and doesn't blame trains queuing behind you.
 - **Live data for every kind of train.** Train data comes from [Transitous](https://transitous.org), an open, community-run service built on public timetable and realtime feeds. It covers long-distance, regional, S-Bahn, U-Bahn and tram, with the delay at every stop of a run.
 - **Late and stuck trains in an area.** One tool lists the trains currently running late around a point, with an estimated position, and flags those losing 10+ minutes between two stops as likely stuck.
@@ -198,6 +199,17 @@ The server is a stdio MCP — it speaks JSON-RPC over stdin/stdout per the [Mode
 
 ---
 
+## Where the odds come from
+
+The chances of being on time are worked out from [piebro/deutsche-bahn-data](https://huggingface.co/datasets/piebro/deutsche-bahn-data), an open archive of DB's live data (CC BY 4.0, Deutsche Bahn AG). A table of 3.6 MB ships with the server (`packages/db-mcp/data/`), so working out the odds needs no key and no extra requests.
+
+- **What it covers:** 45,000 trains, September to November 2026: long-distance, regional and S-Bahn, at German stations.
+- **How good it is:** built from September and October and tested on November, it was right within a few points for long-distance and regional trains: of the times it said 75% for a long-distance train, 77% were on time. For S-Bahn trains already running late it can be about 10 points too hopeful in the middle of the range.
+- **What it can't know:** strikes, storms, building sites, or a new timetable. After the timetable change each December, trains are matched by number and station; a train it doesn't know gets the figures of its line there.
+- **Refreshing it:** download newer monthly files from the archive, then run `uv run --with duckdb packages/db-mcp/scripts/build-punctuality.py <folder>`.
+
+---
+
 ## Using the DB API (optional)
 
 Everything above works without any account. If you add a free key for Deutsche Bahn's own API (OpenBoards), answers about your train also show what DB has posted about it: delay reasons, missing coaches, catering, and disruptions in plain words. A real example from ICE 124 at Köln:
@@ -278,6 +290,9 @@ packages/
 │   │   ├── setup-db-api.ts  terminal commands to save, check and remove the DB key
 │   │   ├── line-ahead.ts    checks your train against the trains ahead of it
 │   │   ├── culprit.ts       looks for the train holding yours up
+│   │   ├── route-changes.ts cancelled stops, early ends, late starts
+│   │   ├── punctuality.ts   reads the table of past punctuality
+│   │   ├── odds.ts          how likely the train is on time at a stop
 │   │   ├── render.ts        plain-text route and late-train diagrams
 │   │   ├── map-link.ts      links to the live map page
 │   │   ├── cache.ts         LRU

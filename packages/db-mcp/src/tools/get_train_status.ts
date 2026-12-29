@@ -2,6 +2,9 @@ import { z } from "zod";
 import type { TransitousClient } from "../clients/transitous.js";
 import type { DbTimetablesClient } from "../clients/db-timetables.js";
 import { dhidOf, type OpenBoardsClient } from "../clients/open-boards.js";
+import { lineNow, onTimeOdds } from "../odds.js";
+import { kindOf, type PunctualityStore } from "../punctuality.js";
+import { routeChanges } from "../route-changes.js";
 import { findCulprit, MIN_DELAY_TO_EXPLAIN, orderOf, orderOnBoard, trainsOnStretch } from "../culprit.js";
 import { ProviderError } from "../errors.js";
 import { trainMapUrl } from "../map-link.js";
@@ -11,6 +14,8 @@ import type {
   Culprit,
   LineAhead,
   Notice,
+  OnTimeOdds,
+  RouteChanges,
   RouteCountries,
   SourcedResponse,
   Stopover,
@@ -30,6 +35,10 @@ export type NoticeSource = Pick<OpenBoardsClient, "getNoticesForTrain" | "getBoa
 };
 
 export type TrainStatusResult = TrainStatus & {
+  /** How likely the train is on time where the user boards or gets off. */
+  odds: OnTimeOdds;
+  /** Cancelled stops: is the user's one, does the train end early? */
+  routeChanges: RouteChanges;
   /** DB notices at the user's boarding stop (delay reasons, catering, etc.). */
   boardingNotices: TrainNotices;
   /** Your train checked against trains ahead on its route. Needs no DB key. */
@@ -205,6 +214,7 @@ async function lookUpLineAhead(client: TrainSource, status: TrainStatus, boardin
   const last = lastPassedIndex(status.stopovers, now);
   // Estimate for the user's stop; without one, for the next stop.
   const target = boarding ?? Math.min(last + 1, status.stopovers.length - 1);
+  if (status.stopovers[target].cancelled) return { status: "not-checked", reason: "The train does not stop there" };
   if (target <= last) return { status: "not-checked", reason: "The train has already left that stop" };
   try {
     const box = boxAround(stretchAhead(status, target, now));
@@ -212,6 +222,34 @@ async function lookUpLineAhead(client: TrainSource, status: TrainStatus, boardin
     return analyseLineAhead(status, target, others, now);
   } catch (err) {
     if (err instanceof ProviderError) return { status: "not-checked", reason: err.message };
+    throw err;
+  }
+}
+
+/** Vehicles of a tram or U-Bahn line are spread over a city. */
+const CITY_KM = 15;
+
+async function lookUpOdds(
+  client: TrainSource,
+  store: PunctualityStore | undefined,
+  status: TrainStatus,
+  target: number | undefined,
+  now: number,
+): Promise<OnTimeOdds> {
+  const last = lastPassedIndex(status.stopovers, now);
+  // Where the user gets off, else where they board, else the end of the run.
+  const served = status.stopovers.map((s, i) => (s.cancelled ? -1 : i)).filter((i) => i > last);
+  const index = target !== undefined && target > last ? target : served[served.length - 1];
+  const stop = index === undefined ? undefined : status.stopovers[index];
+  if (!stop) return { status: "unknown", reason: "The run is over" };
+  if (kindOf(status.mode)) {
+    return store ? onTimeOdds(status, index, store, now) : { status: "unknown", atStation: stop.stationName, reason: "No punctuality data installed" };
+  }
+  if (!client.getTrainsInArea) return { status: "unknown", atStation: stop.stationName, reason: "Area data unavailable" };
+  try {
+    return lineNow(status, stop.stationName, await client.getTrainsInArea(boxAround([stop], CITY_KM)));
+  } catch (err) {
+    if (err instanceof ProviderError) return { status: "unknown", atStation: stop.stationName, reason: err.message };
     throw err;
   }
 }
@@ -227,9 +265,14 @@ const Input = z
     tripId: z.string().min(1),
     boardLat: z.number().min(-90).max(90).optional(),
     boardLon: z.number().min(-180).max(180).optional(),
+    exitLat: z.number().min(-90).max(90).optional(),
+    exitLon: z.number().min(-180).max(180).optional(),
   })
   .refine((v) => (v.boardLat === undefined) === (v.boardLon === undefined), {
     message: "boardLat and boardLon must be given together",
+  })
+  .refine((v) => (v.exitLat === undefined) === (v.exitLon === undefined), {
+    message: "exitLat and exitLon must be given together",
   });
 
 function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
@@ -288,43 +331,48 @@ async function lookUpNotices(
 export function makeGetTrainStatusTool(
   client: TrainSource,
   notices?: NoticeSource,
+  punctuality?: PunctualityStore,
 ) {
   return {
     spec: {
       name: "get_train_status",
       description:
-        "Full per-stop status for one train run: scheduled and predicted times, arrival and departure delay in minutes at every stop, platform changes, cancellations and service alerts. Takes a tripId from find_train, get_departures or plan_journey. If you know where the user boards, pass that station's coordinates as boardLat/boardLon so their stop is marked. lineAhead checks the train against other trains ahead of it on its route: status 'held-up' means a train ahead will hold it up, with an estimate beyond the official prediction. Also returns a text diagram of the route and a link to a live map of this train. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. boardingNotices holds DB's notices at the boarding stop (delay reasons, missing catering, missing coaches, bike spaces, disruptions); status 'off' means the optional DB API key is not configured. culprit looks for the train holding this one up when it is 10+ minutes late: candidates are suspects with evidence and a confidence, never certain, so say 'may be' and give the evidence; queuedBehind are trains stuck behind it and not the cause; otherFaults may run the other way; notices are DB's disruption texts along the stretch (DB key). If status is 'none-found', say the train holding it up could not be identified. countries.abroad lists the stops ahead that are outside Germany, by country: German sources (DB, the German feed) don't carry disruption notices there, so tell the user that part isn't covered and, if you can search the web, check that country's rail operator for disruptions. Answer the user's question first, then ask whether they want the live view; give the link only if they say yes.",
+        "Full per-stop status for one train run: scheduled and predicted times, arrival and departure delay in minutes at every stop, platform changes, cancellations and service alerts. Takes a tripId from find_train, get_departures or plan_journey. If you know where the user boards, pass that station's coordinates as boardLat/boardLon so their stop is marked. If routeChanges.changed is true, open your answer with it: boardingStopCancelled means the train does not stop where the user boards, endsEarlyAt means it stops short of its planned end; then offer alternatives with plan_journey. odds says how likely the train is on time (less than 6 minutes late, DB's rule) at the stop where the user gets off (exitLat/exitLon), else where they board: 'running' is what became of past trains this late this long before a stop, 'usual' is this train's record over the past months, 'line-now' (trams, U-Bahn) is only how the line runs right now and not a probability. Give it as a rough chance with what it is based on, never as a promise. lineAhead checks the train against other trains ahead of it on its route: status 'held-up' means a train ahead will hold it up, with an estimate beyond the official prediction. Also returns a text diagram of the route and a link to a live map of this train. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. boardingNotices holds DB's notices at the boarding stop (delay reasons, missing catering, missing coaches, bike spaces, disruptions); status 'off' means the optional DB API key is not configured. culprit looks for the train holding this one up when it is 10+ minutes late: candidates are suspects with evidence and a confidence, never certain, so say 'may be' and give the evidence; queuedBehind are trains stuck behind it and not the cause; otherFaults may run the other way; notices are DB's disruption texts along the stretch (DB key). If status is 'none-found', say the train holding it up could not be identified. countries.abroad lists the stops ahead that are outside Germany, by country: German sources (DB, the German feed) don't carry disruption notices there, so tell the user that part isn't covered and, if you can search the web, check that country's rail operator for disruptions. Answer the user's question first, then ask whether they want the live view; give the link only if they say yes.",
       inputSchema: {
         type: "object" as const,
         properties: {
           tripId: { type: "string" as const, description: "Trip id from find_train, get_departures or plan_journey" },
           boardLat: { type: "number" as const, description: "Latitude of the station where the user boards (from resolve_station)" },
           boardLon: { type: "number" as const, description: "Longitude of the station where the user boards" },
+          exitLat: { type: "number" as const, description: "Latitude of the station where the user gets off, if known: odds are then for arriving there" },
+          exitLon: { type: "number" as const, description: "Longitude of the station where the user gets off" },
         },
         required: ["tripId"],
         additionalProperties: false,
       },
     },
     schema: Input,
-    handler: async ({ tripId, boardLat, boardLon }: z.infer<typeof Input>): Promise<SourcedResponse<TrainStatusResult>> => {
+    handler: async ({ tripId, boardLat, boardLon, exitLat, exitLon }: z.infer<typeof Input>): Promise<SourcedResponse<TrainStatusResult>> => {
       const status = await client.getTrainStatus(tripId);
       const boarding =
         boardLat !== undefined && boardLon !== undefined
           ? nearestStopIndex(status.stopovers, { lat: boardLat, lon: boardLon })
           : undefined;
+      const exit = exitLat !== undefined && exitLon !== undefined ? nearestStopIndex(status.stopovers, { lat: exitLat, lon: exitLon }) : undefined;
       const now = Date.now();
-      const [boardingNotices, lineAhead, { countries }, culprit] = await Promise.all([
+      const [boardingNotices, lineAhead, { countries }, culprit, odds] = await Promise.all([
         lookUpNotices(notices, status, boarding),
         lookUpLineAhead(client, status, boarding),
         lookUpCountries(client, status, now),
         lookUpCulprit(client, notices, status, now),
+        lookUpOdds(client, punctuality, status, exit ?? boarding, now),
       ]);
       // The route line is thousands of points: for the checks, not for the agent.
       const { path: _path, ...answer } = status;
       return {
-        data: { ...answer, boardingNotices, lineAhead, countries, culprit },
+        data: { ...answer, routeChanges: routeChanges(status, boarding), odds, boardingNotices, lineAhead, countries, culprit },
         source: "transitous",
-        diagram: renderTrainStrip(status, now, boarding, boardingNotices, lineAhead, countries, culprit),
+        diagram: renderTrainStrip(status, now, boarding, boardingNotices, lineAhead, countries, culprit, odds),
         mapUrl: trainMapUrl(status.tripId, boarding),
       };
     },

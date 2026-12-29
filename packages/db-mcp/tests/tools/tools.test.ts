@@ -36,6 +36,8 @@ describe("pass-through tools", () => {
     expect(getTrainStatus).toHaveBeenCalledWith("t");
     expect(res.data).toEqual({
       ...status,
+      routeChanges: { changed: false, skippedStops: [] },
+      odds: { status: "unknown", reason: "The run is over" },
       boardingNotices: { status: "off" },
       lineAhead: { status: "not-checked", reason: "Area data unavailable" },
       countries: { status: "not-checked", reason: "Country lookup unavailable" },
@@ -369,6 +371,17 @@ describe("get_late_trains tool", () => {
     expect(res.data.lateTrains.map((t) => t.trainName)).toEqual(["very", "a-bit"]);
     expect(res.diagram).toContain("2 of 4 trains late");
     expect(res.mapUrl).toBe("https://dewalt-1.github.io/wheres-my-db/?lat=50.9400&lon=6.9600&r=40&min=5");
+  });
+
+  it("lists only the worst 20 but counts them all, so a big area does not overflow the agent", async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ ...train(`T${i}`, 5 + i), mode: i % 4 ? "SUBURBAN" : "TRAM", likelyStuck: i < 3 }));
+    const res = await makeGetLateTrainsTool({ getTrainsInArea: vi.fn().mockResolvedValue(many) }).handler({ lat: 50.94, lon: 6.96 });
+    expect(res.data).toMatchObject({ trainsChecked: 200, lateCount: 200, likelyStuckCount: 3, lateByMode: { SUBURBAN: 150, TRAM: 50 } });
+    expect(res.data.lateTrains).toHaveLength(20);
+    expect(res.data.lateTrains[0]).toMatchObject({ trainName: "T199", delayMinutes: 204 });
+    expect(res.data.lateTrains[0]).not.toHaveProperty("fromLat");
+    expect(res.diagram).toContain("200 of 200 trains late, 3 likely stuck");
+    expect(JSON.stringify(res.data).length).toBeLessThan(8000);
   });
 
   it("turns centre + radius into a bounding box around the point", async () => {

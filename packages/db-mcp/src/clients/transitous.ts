@@ -84,6 +84,8 @@ interface RawStopTime {
   mode?: unknown;
   realTime?: unknown;
   headsign?: unknown;
+  tripFrom?: { name?: unknown };
+  tripTo?: { name?: unknown };
   tripId?: unknown;
   displayName?: unknown;
   routeShortName?: unknown;
@@ -301,6 +303,17 @@ function decodePath(geometry: RawLeg["legGeometry"]): Array<[number, number]> | 
   return out;
 }
 
+/**
+ * Where a run really goes: its last stop. The feed's headsign can name the
+ * other end (ICE 108 to Hamburg says "Basel SBB"). A ring line ends where it
+ * starts, and there the headsign says more.
+ */
+function destinationOf(headsign: unknown, from?: { name?: unknown }, to?: { name?: unknown }): string {
+  const sign = str(headsign) ?? "";
+  const end = str(to?.name);
+  return end && end !== str(from?.name) ? end : sign;
+}
+
 function mapStopover(place: RawPlace): Stopover {
   const scheduledArrival = str(place.scheduledArrival);
   const predictedArrival = str(place.arrival);
@@ -393,7 +406,7 @@ export class TransitousClient {
       departures.push({
         tripId,
         trainName: trainNameOf(st),
-        headsign: str(st.headsign) ?? "",
+        headsign: destinationOf(st.headsign, st.tripFrom, st.tripTo),
         mode: str(st.mode) ?? "",
         scheduledDeparture,
         predictedDeparture,
@@ -478,7 +491,7 @@ export class TransitousClient {
       tripId: str(leg.tripId) ?? tripId,
       name: trainNameOf(leg),
       trainNumber: trainNumberOf(leg),
-      headsign: str(leg.headsign) ?? "",
+      headsign: destinationOf(leg.headsign, leg.from, leg.to),
       mode: str(leg.mode) ?? "",
       realTime: leg.realTime === true,
       cancelled: leg.cancelled === true,
@@ -616,6 +629,7 @@ export class TransitousClient {
     return {
       trainName: trainNameOf(leg),
       mode: str(leg.mode) ?? "",
+      trainNumber: trainNumberOf(leg),
       tripId: str(leg.tripId),
       from: mapStation(leg.from),
       to: mapStation(leg.to),
@@ -641,7 +655,9 @@ export class TransitousClient {
       });
       if (!res.ok) {
         throw new ProviderError(
-          `transitous ${path} returned HTTP ${res.status}`,
+          res.status === 429
+            ? "Transitous is getting too many requests from here; wait a minute and try again"
+            : `transitous ${path} returned HTTP ${res.status}`,
           "transitous",
           res.status === 404 ? "not_found" : "http",
         );
