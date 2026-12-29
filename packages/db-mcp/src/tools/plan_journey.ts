@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { TransitousClient } from "../clients/transitous.js";
+import { usualOdds } from "../odds.js";
+import type { PunctualityStore } from "../punctuality.js";
 import type { JourneyOption, SourcedResponse } from "../types.js";
 
 // A transfer is risky when the live gap between arriving and leaving is below this.
@@ -11,12 +13,12 @@ const Input = z.object({
   time: z.string().optional(),
 });
 
-export function makePlanJourneyTool(client: Pick<TransitousClient, "planJourney">) {
+export function makePlanJourneyTool(client: Pick<TransitousClient, "planJourney">, punctuality?: PunctualityStore) {
   return {
     spec: {
       name: "plan_journey",
       description:
-        "Plan a journey between two stations (ids from resolve_station). Returns options with live times and delays per leg, including walking legs between platforms. Each option lists riskyTransfers: changes where the predicted arrival leaves less than 5 minutes before the next train's predicted departure.",
+        "Plan a journey between two stations (ids from resolve_station). Returns options with live times and delays per leg, including walking legs between platforms. Each option lists riskyTransfers: changes where the predicted arrival leaves less than 5 minutes before the next train's predicted departure. Each train leg's `usual` says how often that train arrives on time (less than 6 minutes late) at the end of the leg, from past months: use it to say which option is more reliable, above all for trips later today or on another day.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -31,8 +33,20 @@ export function makePlanJourneyTool(client: Pick<TransitousClient, "planJourney"
     schema: Input,
     handler: async ({ fromStationId, toStationId, time }: z.infer<typeof Input>): Promise<SourcedResponse<JourneyOption[]>> => {
       const options = await client.planJourney(fromStationId, toStationId, time);
-      return { data: options.map(annotateRiskyTransfers), source: "transitous" };
+      return { data: options.map((o) => withUsualOdds(annotateRiskyTransfers(o), punctuality)), source: "transitous" };
     },
+  };
+}
+
+function withUsualOdds(option: JourneyOption, store: PunctualityStore | undefined): JourneyOption {
+  if (!store) return option;
+  return {
+    ...option,
+    legs: option.legs.map((leg) => {
+      if (!leg.tripId || !leg.scheduledArrival) return leg;
+      const found = store.usual({ name: leg.trainName, number: leg.trainNumber, mode: leg.mode, stationName: leg.to.name, scheduled: leg.scheduledArrival });
+      return found ? { ...leg, usual: usualOdds(store, found) } : leg;
+    }),
   };
 }
 

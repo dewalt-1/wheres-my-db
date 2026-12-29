@@ -4,7 +4,7 @@
 
 import { describeLineAhead } from "./line-ahead.js";
 import { routeChanges } from "./route-changes.js";
-import type { Culprit, LineAhead, RouteCountries, TrainInArea, TrainNotices, TrainStatus } from "./types.js";
+import type { Culprit, LineAhead, OnTimeOdds, RouteCountries, TrainInArea, TrainNotices, TrainStatus } from "./types.js";
 
 const NAME_WIDTH = 30;
 const TRACK_WIDTH = 9;
@@ -44,6 +44,31 @@ function brief(text: string): string {
   return out.trim();
 }
 
+const chance = (p: number) => (p < 5 ? "under 5%" : p > 95 ? "over 95%" : `about ${p}%`);
+
+function oddsLines(o: OnTimeOdds): string[] {
+  const out: string[] = [];
+  if (o.running) {
+    const { delayNowMinutes: d, likelyDelayMinutes: r } = o.running;
+    const state = d >= 1 ? `${d} min late now` : "on time so far";
+    out.push(` • ${state}: ${chance(o.running.onTimePercent)} to be there within 5 min, ${chance(o.running.within15Percent)} within 15 min`);
+    out.push(` • Most likely ${r.low === r.high ? `+${r.low}` : `+${r.low} to +${r.high}`} min there (8 in 10 trains in this situation)`);
+  }
+  if (o.usual) {
+    const u = o.usual;
+    const what = u.basis === "train" ? `${u.runs} runs of this train` : u.basis === "line" ? "this line at this station" : "all trains of this kind";
+    out.push(` • Usually: ${chance(u.onTimePercent)} within 5 min, ${chance(u.within15Percent)} within 15 min (${what}, ${u.period})`);
+    if (!o.running && u.oneInTenLaterThanMinutes !== undefined) {
+      const cancelled = u.cancelledRuns ? `; cancelled ${u.cancelledRuns} of ${u.runs} times` : "";
+      out.push(` • 1 run in 10 is ${u.oneInTenLaterThanMinutes}+ min late${cancelled}`);
+    }
+  }
+  if (o.lineNow) {
+    out.push(` • Right now ${o.lineNow.onTime} of ${o.lineNow.running} on this line are within 5 min, the worst +${o.lineNow.worstDelayMinutes} min (no past data for this kind of transport)`);
+  }
+  return out;
+}
+
 /** The search for the train that holds the user's train up, as bullet lines. */
 function culpritLines(c: Culprit): string[] {
   if (c.status === "not-checked") return [];
@@ -72,6 +97,7 @@ export function renderTrainStrip(
   lineAhead?: LineAhead,
   countries?: RouteCountries,
   culprit?: Culprit,
+  odds?: OnTimeOdds,
 ): string {
   const lines: string[] = [];
   const liveNote = status.realTime ? "live" : "timetable only, no live data";
@@ -118,6 +144,8 @@ export function renderTrainStrip(
   if (lastPassed === -1) lines.push("(not departed yet)");
   const ahead = lineAhead ? describeLineAhead(lineAhead) : undefined;
   if (ahead) lines.push("", ahead);
+  const chances = odds ? oddsLines(odds) : [];
+  if (chances.length > 0) lines.push("", `How likely on time at ${odds?.atStation}:`, ...chances);
   if (notices?.status === "ok" && notices.notices && notices.notices.length > 0) {
     lines.push("", `DB notices at ${notices.station}:`);
     for (const n of notices.notices) lines.push(` • ${n.text}`);

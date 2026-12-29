@@ -16,6 +16,7 @@ import { createCache } from "./cache.js";
 import { makeResolveStationTool } from "./tools/resolve_station.js";
 import { makeGetDeparturesTool } from "./tools/get_departures.js";
 import { makeFindTrainTool } from "./tools/find_train.js";
+import { loadPunctuality, type PunctualityStore } from "./punctuality.js";
 import { makeGetTrainStatusTool, type NoticeSource } from "./tools/get_train_status.js";
 import { makePlanJourneyTool } from "./tools/plan_journey.js";
 import { makeGetLateTrainsTool } from "./tools/get_late_trains.js";
@@ -40,7 +41,7 @@ export type WeatherData = Pick<WeatherClient, "getWarningsNear">;
 
 export interface CreateServerOptions {
   /** `notices` is optional: present only when a DB API key is configured. */
-  providers?: { trains: TrainData; weather: WeatherData; notices?: NoticeSource };
+  providers?: { trains: TrainData; weather: WeatherData; notices?: NoticeSource; punctuality?: PunctualityStore };
 }
 
 export interface ServerHandle {
@@ -56,14 +57,14 @@ const TRAIN_CACHE_TTL_MS = 60 * 1000;
 const SLOW_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function createServer(opts: CreateServerOptions = {}): ServerHandle {
-  const { trains, weather, notices } = opts.providers ?? buildDefaultProviders();
+  const { trains, weather, notices, punctuality } = opts.providers ?? buildDefaultProviders();
 
   const tools = [
     makeResolveStationTool(trains),
     makeGetDeparturesTool(trains),
     makeFindTrainTool(trains),
-    makeGetTrainStatusTool(trains, notices),
-    makePlanJourneyTool(trains),
+    makeGetTrainStatusTool(trains, notices, punctuality),
+    makePlanJourneyTool(trains, punctuality),
     makeGetLateTrainsTool(trains),
     makeGetWeatherRiskTool(weather),
   ];
@@ -107,10 +108,11 @@ const SERVER_INSTRUCTIONS = [
   "get_train_status and get_late_trains return a second text block: a metro-style text diagram (● ○ ▼ ▶ and lines) followed by a Live map link.",
   "Always include that diagram in your reply, unchanged, inside a code block so the columns line up, even when your answer is short. Do not redraw, summarise or drop it.",
   "For get_late_trains give the Live map link straight away. For get_train_status answer first, then ask if the user wants a live view, and give the link only if they say yes.",
+  "Asked how likely a train is on time, use the odds in get_train_status (or `usual` per leg in plan_journey) and say what they are based on; for another day, find the train with find_train and that day's time.",
   "Where a train is flagged 'feeds disagree', two data sources give different delays or positions: say so rather than stating either as fact.",
 ].join(" ");
 
-function buildDefaultProviders(): { trains: TrainData; weather: WeatherData; notices?: NoticeSource } {
+function buildDefaultProviders(): NonNullable<CreateServerOptions["providers"]> {
   const client = new TransitousClient();
   const weatherClient = new WeatherClient();
   const live = createCache<object>({ max: 500, ttlMs: TRAIN_CACHE_TTL_MS });
@@ -139,6 +141,7 @@ function buildDefaultProviders(): { trains: TrainData; weather: WeatherData; not
 
   return {
     notices,
+    punctuality: loadPunctuality(),
     trains: {
       searchStations: cached(slow, "searchStations", client.searchStations.bind(client)),
       getDepartures: cached(live, "getDepartures", client.getDepartures.bind(client)),

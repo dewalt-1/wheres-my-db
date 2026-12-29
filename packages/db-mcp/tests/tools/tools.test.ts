@@ -37,6 +37,7 @@ describe("pass-through tools", () => {
     expect(res.data).toEqual({
       ...status,
       routeChanges: { changed: false, skippedStops: [] },
+      odds: { status: "unknown", reason: "The run is over" },
       boardingNotices: { status: "off" },
       lineAhead: { status: "not-checked", reason: "Area data unavailable" },
       countries: { status: "not-checked", reason: "Country lookup unavailable" },

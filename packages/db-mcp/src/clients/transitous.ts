@@ -629,6 +629,7 @@ export class TransitousClient {
     return {
       trainName: trainNameOf(leg),
       mode: str(leg.mode) ?? "",
+      trainNumber: trainNumberOf(leg),
       tripId: str(leg.tripId),
       from: mapStation(leg.from),
       to: mapStation(leg.to),
@@ -654,7 +655,9 @@ export class TransitousClient {
       });
       if (!res.ok) {
         throw new ProviderError(
-          `transitous ${path} returned HTTP ${res.status}`,
+          res.status === 429
+            ? "Transitous is getting too many requests from here; wait a minute and try again"
+            : `transitous ${path} returned HTTP ${res.status}`,
           "transitous",
           res.status === 404 ? "not_found" : "http",
         );

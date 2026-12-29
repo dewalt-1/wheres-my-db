@@ -1,6 +1,6 @@
 ---
 name: db-delay-predictor
-description: Use when a user asks whether a train in Germany (ICE, IC, regional, S-Bahn, U-Bahn, tram) will be on time, is delayed or cancelled, whether they will make a connection, which trains are late or stuck in an area, or how weather affects a trip. Activates the db-mcp tools.
+description: Use when a user asks whether a train in Germany (ICE, IC, regional, S-Bahn, U-Bahn, tram) will be on time, how likely or how often it is on time, is delayed or cancelled, whether they will make a connection, which trains are late or stuck in an area, or how weather affects a trip. Activates the db-mcp tools.
 ---
 
 # Deutsche Bahn Delay Predictor
@@ -83,6 +83,18 @@ Line numbers like "RB 10", "RE 5", "S 1" are reused across regions and operators
 - `boardingStopCancelled`: "Your train doesn't stop at Köln Hbf today." Then look up alternatives with `plan_journey` from the user's stop. If the user says they are on that train, believe them: feeds sometimes mark served stops as cancelled.
 - `endsEarlyAt`: "It ends at Dortmund Hbf today, not Hamburg-Altona." If the user is going further, offer the onward journey from there.
 - `startsAt`, `skippedStops`: mention them when they touch the user's trip.
+
+### Signal 0b: how likely is it on time?
+
+`get_train_status` returns `odds` for the stop where the user gets off (pass `exitLat`/`exitLon` if you know it), else where they board. "On time" is DB's own rule: less than 6 minutes late. The diagram shows it under "How likely on time at …".
+
+- `usual`: this train's record over three past months. Good for a trip tomorrow or next week: find the train with `find_train` and the date in `time`. `basis: "train"` is this very train; `"line"` and `"kind"` are rougher, so say what the number describes.
+- `running`: the train is under way or already late. This is what became of past trains that were this late, this long before a stop, adjusted for this train's record. It beats the official prediction at one thing: showing how rarely a late train catches up. If the official prediction is much better than `likelyDelayMinutes`, say so and trust the range.
+- `line-now`: trams and U-Bahn. No past data exists for them, so this only counts how the line's vehicles are doing right now. Never call it a probability.
+
+Say it as a rough chance with its basis: "about 70%, from 83 runs of this train in autumn". Not "70% guaranteed", not decimals. It knows nothing about today's strike, storm or building site: live notices and warnings come first.
+
+When comparing options with `plan_journey`, each train leg has `usual` (on time at the end of the leg). Point out the weak leg, above all before a change.
 
 ### Signal 1: delay already built up on this train
 

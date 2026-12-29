@@ -409,6 +409,11 @@ describe("TransitousClient.countryAt", () => {
 });
 
 describe("TransitousClient transport errors", () => {
+  it("says to wait when there were too many requests", async () => {
+    mswServer.use(http.get(`${BASE}/api/v1/geocode`, () => new HttpResponse("slow down", { status: 429 })));
+    await expect(new TransitousClient().searchStations("x")).rejects.toThrow(/too many requests.*wait a minute/);
+  });
+
   it("maps HTTP 5xx to an http error", async () => {
     mswServer.use(
       http.get(`${BASE}/api/v1/geocode`, () => new HttpResponse("boom", { status: 503 })),
