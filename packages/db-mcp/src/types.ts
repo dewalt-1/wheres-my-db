@@ -212,6 +212,20 @@ export interface RouteCountries {
   reason?: string;
 }
 
+/** Cancelled stops and what they mean for the run. */
+export interface RouteChanges {
+  changed: boolean;
+  /** The train does not stop where the user boards. */
+  boardingStopCancelled?: boolean;
+  /** First stop served, when the start of the route is cancelled. */
+  startsAt?: string;
+  /** Last stop served, when the end of the route is cancelled. */
+  endsEarlyAt?: string;
+  plannedEnd?: string;
+  /** Cancelled stops between the first and last served one. */
+  skippedStops: string[];
+}
+
 /** A train that may be holding the user's train up, with the evidence. */
 export interface CulpritCandidate {
   trainName: string;

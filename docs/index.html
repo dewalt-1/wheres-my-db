@@ -267,16 +267,22 @@ async function showTrain(mapReady, tripId, refit) {
   }
   // Card first: the one thing the user came for, then where the train is.
   // It does not wait for the map.
-  const focus = mine >= 0 ? rows[mine] : next >= 0 ? rows[next] : rows[rows.length - 1];
-  const headline = focus.cancelled ? "Stop cancelled" : `${capital(delayText(focus.delay))} at ${focus.name}`;
+  // Once the train has left the user's stop they are on board, so the last
+  // stop it serves matters more than the one behind them.
+  const end = rows.findLast((r) => !r.cancelled) ?? rows[rows.length - 1];
+  const onBoard = mine >= 0 && rows[mine].passed && !rows[mine].cancelled;
+  const focus = onBoard ? end : mine >= 0 ? rows[mine] : next >= 0 ? rows[next] : rows[rows.length - 1];
+  const headline = focus.cancelled ? `${mine >= 0 ? "Your stop is" : "Stop"} cancelled: ${focus.name}` : `${capital(delayText(focus.delay))} at ${focus.name}`;
+  const to = rows[rows.length - 1].name !== rows[0].name ? rows[rows.length - 1].name : leg.headsign;
   const where = !leg.realTime ? "Timetable only, no live position"
     : last === -1 ? `Not departed yet from ${rows[0].name}`
     : next === -1 ? "Arrived at its last stop"
     : `Now between ${rows[last].name} and ${rows[next].name}`;
   const facts = [where];
-  if (mine >= 0 && focus.platform) facts.unshift(`Platform ${focus.platform}`);
-  if (mine >= 0 && focus.passed) facts.unshift("The train has already left your stop");
-  summary.innerHTML = `<div class="title">${esc(name)} → ${esc(leg.headsign)}</div>
+  if (end !== rows[rows.length - 1] && !leg.cancelled) facts.unshift(`Ends early at ${end.name}`);
+  if (mine >= 0 && !onBoard && !focus.cancelled && focus.platform) facts.unshift(`Platform ${focus.platform}`);
+  if (onBoard) facts.unshift(`Already left ${rows[mine].name}`);
+  summary.innerHTML = `<div class="title">${esc(name)} → ${esc(to)}</div>
     <div class="headline ${leg.cancelled || focus.cancelled ? "very" : delayClass(focus.delay)}">${leg.cancelled ? "This run is cancelled" : esc(headline)}</div>
     <div class="meta">${facts.map(esc).join(" · ")}</div>
     <div class="meta">Updated ${hhmm(now)}</div>

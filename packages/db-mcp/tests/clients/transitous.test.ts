@@ -373,6 +373,24 @@ describe("TransitousClient.getTrainsInArea", () => {
   });
 });
 
+describe("destination", () => {
+  // The feed's headsign can name another end: ICE 108 to Hamburg says "Basel SBB".
+  const place = (name: string) => ({ name, lat: 0, lon: 0, scheduledDeparture: "2026-12-29T14:11:00Z", departure: "2026-12-29T14:11:00Z" });
+  it("is the last stop of the run, not the feed's headsign", async () => {
+    mswServer.use(
+      http.get(`${BASE}/api/v5/trip`, () => HttpResponse.json({ legs: [{ displayName: "ICE 108", headsign: "Basel SBB", from: place("Chur"), to: place("Hamburg-Altona") }] })),
+      http.get(`${BASE}/api/v5/stoptimes`, () => HttpResponse.json({ stopTimes: [
+        { tripId: "a", displayName: "ICE 108", headsign: "Basel SBB", mode: "HIGHSPEED_RAIL", place: place("Köln"), tripFrom: { name: "Chur" }, tripTo: { name: "Hamburg-Altona" } },
+        { tripId: "b", displayName: "S42", headsign: "Ring S42", mode: "SUBURBAN", place: place("Berlin"), tripFrom: { name: "Südkreuz" }, tripTo: { name: "Südkreuz" } },
+      ] })),
+    );
+    const client = new TransitousClient();
+    expect((await client.getTrainStatus("t")).headsign).toBe("Hamburg-Altona");
+    // A ring line ends where it starts; there the headsign says more.
+    expect((await client.getDepartures("x")).map((d) => d.headsign)).toEqual(["Hamburg-Altona", "Ring S42"]);
+  });
+});
+
 describe("TransitousClient.countryAt", () => {
   it("returns the country code of the nearest stop and asks only once per place", async () => {
     let calls = 0;

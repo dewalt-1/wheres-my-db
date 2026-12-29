@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { TransitousClient } from "../clients/transitous.js";
 import type { DbTimetablesClient } from "../clients/db-timetables.js";
 import { dhidOf, type OpenBoardsClient } from "../clients/open-boards.js";
+import { routeChanges } from "../route-changes.js";
 import { findCulprit, MIN_DELAY_TO_EXPLAIN, orderOf, orderOnBoard, trainsOnStretch } from "../culprit.js";
 import { ProviderError } from "../errors.js";
 import { trainMapUrl } from "../map-link.js";
@@ -11,6 +12,7 @@ import type {
   Culprit,
   LineAhead,
   Notice,
+  RouteChanges,
   RouteCountries,
   SourcedResponse,
   Stopover,
@@ -30,6 +32,8 @@ export type NoticeSource = Pick<OpenBoardsClient, "getNoticesForTrain" | "getBoa
 };
 
 export type TrainStatusResult = TrainStatus & {
+  /** Cancelled stops: is the user's one, does the train end early? */
+  routeChanges: RouteChanges;
   /** DB notices at the user's boarding stop (delay reasons, catering, etc.). */
   boardingNotices: TrainNotices;
   /** Your train checked against trains ahead on its route. Needs no DB key. */
@@ -205,6 +209,7 @@ async function lookUpLineAhead(client: TrainSource, status: TrainStatus, boardin
   const last = lastPassedIndex(status.stopovers, now);
   // Estimate for the user's stop; without one, for the next stop.
   const target = boarding ?? Math.min(last + 1, status.stopovers.length - 1);
+  if (status.stopovers[target].cancelled) return { status: "not-checked", reason: "The train does not stop there" };
   if (target <= last) return { status: "not-checked", reason: "The train has already left that stop" };
   try {
     const box = boxAround(stretchAhead(status, target, now));
@@ -293,7 +298,7 @@ export function makeGetTrainStatusTool(
     spec: {
       name: "get_train_status",
       description:
-        "Full per-stop status for one train run: scheduled and predicted times, arrival and departure delay in minutes at every stop, platform changes, cancellations and service alerts. Takes a tripId from find_train, get_departures or plan_journey. If you know where the user boards, pass that station's coordinates as boardLat/boardLon so their stop is marked. lineAhead checks the train against other trains ahead of it on its route: status 'held-up' means a train ahead will hold it up, with an estimate beyond the official prediction. Also returns a text diagram of the route and a link to a live map of this train. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. boardingNotices holds DB's notices at the boarding stop (delay reasons, missing catering, missing coaches, bike spaces, disruptions); status 'off' means the optional DB API key is not configured. culprit looks for the train holding this one up when it is 10+ minutes late: candidates are suspects with evidence and a confidence, never certain, so say 'may be' and give the evidence; queuedBehind are trains stuck behind it and not the cause; otherFaults may run the other way; notices are DB's disruption texts along the stretch (DB key). If status is 'none-found', say the train holding it up could not be identified. countries.abroad lists the stops ahead that are outside Germany, by country: German sources (DB, the German feed) don't carry disruption notices there, so tell the user that part isn't covered and, if you can search the web, check that country's rail operator for disruptions. Answer the user's question first, then ask whether they want the live view; give the link only if they say yes.",
+        "Full per-stop status for one train run: scheduled and predicted times, arrival and departure delay in minutes at every stop, platform changes, cancellations and service alerts. Takes a tripId from find_train, get_departures or plan_journey. If you know where the user boards, pass that station's coordinates as boardLat/boardLon so their stop is marked. If routeChanges.changed is true, open your answer with it: boardingStopCancelled means the train does not stop where the user boards, endsEarlyAt means it stops short of its planned end; then offer alternatives with plan_journey. lineAhead checks the train against other trains ahead of it on its route: status 'held-up' means a train ahead will hold it up, with an estimate beyond the official prediction. Also returns a text diagram of the route and a link to a live map of this train. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. boardingNotices holds DB's notices at the boarding stop (delay reasons, missing catering, missing coaches, bike spaces, disruptions); status 'off' means the optional DB API key is not configured. culprit looks for the train holding this one up when it is 10+ minutes late: candidates are suspects with evidence and a confidence, never certain, so say 'may be' and give the evidence; queuedBehind are trains stuck behind it and not the cause; otherFaults may run the other way; notices are DB's disruption texts along the stretch (DB key). If status is 'none-found', say the train holding it up could not be identified. countries.abroad lists the stops ahead that are outside Germany, by country: German sources (DB, the German feed) don't carry disruption notices there, so tell the user that part isn't covered and, if you can search the web, check that country's rail operator for disruptions. Answer the user's question first, then ask whether they want the live view; give the link only if they say yes.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -322,7 +327,7 @@ export function makeGetTrainStatusTool(
       // The route line is thousands of points: for the checks, not for the agent.
       const { path: _path, ...answer } = status;
       return {
-        data: { ...answer, boardingNotices, lineAhead, countries, culprit },
+        data: { ...answer, routeChanges: routeChanges(status, boarding), boardingNotices, lineAhead, countries, culprit },
         source: "transitous",
         diagram: renderTrainStrip(status, now, boarding, boardingNotices, lineAhead, countries, culprit),
         mapUrl: trainMapUrl(status.tripId, boarding),

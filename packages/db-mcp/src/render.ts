@@ -3,6 +3,7 @@
 // attach these to their results so the agent can paste them verbatim.
 
 import { describeLineAhead } from "./line-ahead.js";
+import { routeChanges } from "./route-changes.js";
 import type { Culprit, LineAhead, RouteCountries, TrainInArea, TrainNotices, TrainStatus } from "./types.js";
 
 const NAME_WIDTH = 30;
@@ -76,6 +77,15 @@ export function renderTrainStrip(
   const liveNote = status.realTime ? "live" : "timetable only, no live data";
   lines.push(`${status.name} → ${status.headsign}  (${liveNote})`);
   if (status.cancelled) lines.push("✕ this run is cancelled");
+  const changes = routeChanges(status, boardingStopIndex);
+  const yourStop = boardingStopIndex === undefined ? undefined : status.stopovers[boardingStopIndex]?.stationName;
+  if (changes.boardingStopCancelled) lines.push(`✕ Your stop is cancelled: this train does not stop at ${yourStop}`);
+  if (changes.startsAt) lines.push(`✕ Starts at ${changes.startsAt}, not at ${status.stopovers[0].stationName}`);
+  if (changes.endsEarlyAt) lines.push(`✕ Ends early at ${changes.endsEarlyAt}, not at ${changes.plannedEnd}`);
+  const skipped = changes.skippedStops.filter((name) => name !== yourStop);
+  if (skipped.length > 0) {
+    lines.push(`✕ Skips ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? ` and ${skipped.length - 4} more` : ""}`);
+  }
 
   const passed = status.stopovers.map((stop) => {
     const leftAt = stop.predictedDeparture ?? stop.predictedArrival;
@@ -92,7 +102,9 @@ export function renderTrainStrip(
     // Only the current platform is shown. The feed's "scheduled" platform is
     // often an internal code (e.g. 88, 89), so a "changed from" claim would
     // raise false alarms.
-    if (i === boardingStopIndex) {
+    if (i === boardingStopIndex && stop.cancelled) {
+      notes.push("← your stop");
+    } else if (i === boardingStopIndex) {
       if (stop.track) notes.push(`platform ${stop.track}`);
       notes.push("← you board here");
     }
@@ -121,7 +133,8 @@ export function renderTrainStrip(
 
 /**
  * Late trains as one line each: the two stops the train is between, joined
- * by a track with ▶ at the train's estimated position.
+ * by a track with ▶ at the train's estimated position. Takes every late
+ * train, worst first, and draws the first dozen.
  */
 export function renderLateTrains(
   trains: TrainInArea[],

@@ -76,6 +76,14 @@ Line numbers like "RB 10", "RE 5", "S 1" are reused across regions and operators
 
 ## Combining signals into a prediction
 
+### Signal 0: does the train still go where the user needs it?
+
+`get_train_status` returns `routeChanges`. If `changed` is true, it matters more than any delay, so open with it:
+
+- `boardingStopCancelled`: "Your train doesn't stop at Köln Hbf today." Then look up alternatives with `plan_journey` from the user's stop. If the user says they are on that train, believe them: feeds sometimes mark served stops as cancelled.
+- `endsEarlyAt`: "It ends at Dortmund Hbf today, not Hamburg-Altona." If the user is going further, offer the onward journey from there.
+- `startsAt`, `skippedStops`: mention them when they touch the user's trip.
+
 ### Signal 1: delay already built up on this train
 
 `get_train_status` gives the arrival delay at every stop. If the train is D minutes late at the stops it has passed and the delay is not shrinking, predict about D for the stops ahead. If the delay has been growing stop by stop, say so; it rarely reverses quickly. Trains do recover a few minutes on long non-stop stretches, so be conservative in both directions.
@@ -135,6 +143,8 @@ The diagram already lists them under "DB notices at …". Statuses other than `o
 ### Signal 4: what's happening around the train
 
 If an entry in `get_late_trains` says `feedsDisagree`, two data sources report that train with clearly different delays or positions (common for trains crossing the border). Say the sources disagree; don't build an explanation on either one.
+
+`get_late_trains` counts every late train (`lateCount`, `lateByMode`) but lists only the worst 20 in `lateTrains`; use the counts when you say how many are late.
 
 When one train is badly delayed, `get_late_trains` around its current area shows whether it is alone or part of a wider problem. Many late trains on one corridor suggests a line disruption and makes recovery unlikely. `likelyStuck: true` means a train is losing 10+ minutes between two stops right now; describe it as "appears to be held or crawling", never as a confirmed standstill.
 
