@@ -233,12 +233,13 @@ export function renderTrainStrip(
  */
 export function renderLateTrains(
   trains: TrainInArea[],
-  summary: { trainsChecked: number },
+  summary: { trainsChecked: number; leftOut?: string[] },
 ): string {
   const stuck = trains.filter((t) => t.losingTime).length;
   const lines = [
     `${trains.length} of ${summary.trainsChecked} trains late, ${stuck} losing time`,
   ];
+  if (summary.leftOut) lines.push("Trams and U-Bahn are left out: too many in this area. A smaller radius shows them.");
   if (trains.length === 0) return lines.join("\n");
 
   for (const train of trains.slice(0, MAX_LATE_TRAINS)) {

@@ -295,6 +295,19 @@ describe("TransitousClient.getTrainsInArea", () => {
     expect(re1?.lat).toBeLessThan(51.6);
   });
 
+  it("says when an area has too many vehicles for one answer, and can ask without trams and buses", async () => {
+    // By day Transitous refuses big areas; zoom 8 leaves out buses, trams and U-Bahn.
+    mswServer.use(
+      http.get(`${BASE}/api/v5/map/trips`, ({ request }) =>
+        new URL(request.url).searchParams.get("zoom") === "8"
+          ? HttpResponse.json(mapFixture)
+          : HttpResponse.json({ error: "too many trips" }, { status: 422 })),
+    );
+    const client = new TransitousClient();
+    await expect(client.getTrainsInArea(box)).rejects.toSatisfy(isProviderError("too_many"));
+    expect(await client.getTrainsInArea(box, true)).toHaveLength(3);
+  });
+
   it("flags a train losing 10+ minutes between two stops as losingTime", async () => {
     const held = structuredClone(mapFixture.slice(2, 3));
     // Left on time, now predicted 12 minutes late at the next stop.

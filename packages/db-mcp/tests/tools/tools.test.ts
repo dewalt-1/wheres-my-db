@@ -544,6 +544,28 @@ describe("get_late_trains tool", () => {
     expect(JSON.stringify(res.data).length).toBeLessThan(8000);
   });
 
+  it("leaves out trams and U-Bahn, and says so, only where the area is too busy", async () => {
+    const getTrainsInArea = vi
+      .fn()
+      .mockRejectedValueOnce(new ProviderError("too many", "transitous", "too_many"))
+      .mockResolvedValue([train("very", 40)]);
+    const tool = makeGetLateTrainsTool({ getTrainsInArea });
+    const busy = await tool.handler({ lat: 51.52, lon: 7.46, radiusKm: 150 });
+    expect(getTrainsInArea.mock.calls[1]).toEqual([getTrainsInArea.mock.calls[0][0], true]);
+    expect(busy.data).toMatchObject({ lateCount: 1, leftOut: ["TRAM", "SUBWAY"] });
+    expect(busy.diagram).toContain("Trams and U-Bahn are left out: too many in this area. A smaller radius shows them.");
+
+    const normal = await tool.handler({ lat: 51.52, lon: 7.46 });
+    expect(normal.data.leftOut).toBeUndefined();
+    expect(normal.diagram).not.toContain("left out");
+  });
+
+  it("does not ask again after any other failure", async () => {
+    const getTrainsInArea = vi.fn().mockRejectedValue(new ProviderError("wait a minute", "transitous", "http"));
+    await expect(makeGetLateTrainsTool({ getTrainsInArea }).handler({ lat: 50, lon: 7 })).rejects.toThrow("wait a minute");
+    expect(getTrainsInArea).toHaveBeenCalledTimes(1);
+  });
+
   it("turns centre + radius into a bounding box around the point", async () => {
     const getTrainsInArea = vi.fn().mockResolvedValue([]);
     await makeGetLateTrainsTool({ getTrainsInArea }).handler({ lat: 50, lon: 7, radiusKm: 111 });

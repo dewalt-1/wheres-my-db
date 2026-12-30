@@ -528,16 +528,18 @@ export class TransitousClient {
   /**
    * Trains currently moving inside a bounding box, with an interpolated
    * position and the predicted delay at their next stop. Rail only.
+   * Transitous refuses an area with more than about 8,000 vehicles, most of
+   * them buses ("too_many"); `trainsOnly` leaves out buses, trams and U-Bahn.
    */
   async getTrainsInArea(box: {
     minLat: number;
     minLon: number;
     maxLat: number;
     maxLon: number;
-  }): Promise<TrainInArea[]> {
+  }, trainsOnly = false): Promise<TrainInArea[]> {
     const now = Date.now();
     const raw = await this.get("/api/v5/map/trips", {
-      zoom: "10",
+      zoom: trainsOnly ? "8" : "10",
       min: `${box.minLat},${box.minLon}`,
       max: `${box.maxLat},${box.maxLon}`,
       startTime: new Date(now).toISOString(),
@@ -655,12 +657,13 @@ export class TransitousClient {
         headers: { "User-Agent": this.userAgent, Accept: "application/json" },
       });
       if (!res.ok) {
+        const tooMany = res.status === 422 && (await res.text()).includes("too many trips");
         throw new ProviderError(
           res.status === 429
             ? "Transitous is getting too many requests from here; wait a minute and try again"
             : `transitous ${path} returned HTTP ${res.status}`,
           "transitous",
-          res.status === 404 ? "not_found" : "http",
+          res.status === 404 ? "not_found" : tooMany ? "too_many" : "http",
         );
       }
       try {

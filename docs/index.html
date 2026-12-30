@@ -99,7 +99,7 @@ const point = (lon, lat, properties) => ({ type: "Feature", geometry: { type: "P
 
 async function getJson(path, query) {
   const res = await fetch(`${API}${path}?${new URLSearchParams(query)}`);
-  if (!res.ok) throw new Error(`The data service answered with an error (${res.status}).`);
+  if (!res.ok) throw Object.assign(new Error(`The data service answered with an error (${res.status}).`), { status: res.status });
   return res.json();
 }
 
@@ -332,9 +332,16 @@ async function showTrain(mapReady, tripId, refit) {
 async function showArea(mapReady, lat, lon, radiusKm, minDelay) {
   const dLat = radiusKm / KM_PER_DEG, dLon = radiusKm / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
   const now = Date.now();
-  const segments = await getJson("/api/v5/map/trips", {
-    zoom: 10, min: `${lat - dLat},${lon - dLon}`, max: `${lat + dLat},${lon + dLon}`,
+  const ask = (zoom) => getJson("/api/v5/map/trips", {
+    zoom, min: `${lat - dLat},${lon - dLon}`, max: `${lat + dLat},${lon + dLon}`,
     startTime: new Date(now).toISOString(), endTime: new Date(now + 60000).toISOString(),
+  });
+  // An area with too many vehicles is refused (422). Zoom 8 leaves out buses, trams and U-Bahn.
+  let tooBusy = false;
+  const segments = await ask(10).catch((err) => {
+    if (err.status !== 422) throw err;
+    tooBusy = true;
+    return ask(8);
   });
   const byTrip = new Map(), stations = new Map();
   for (const seg of segments) {
@@ -356,7 +363,7 @@ async function showArea(mapReady, lat, lon, radiusKm, minDelay) {
   const late = trains.filter((t) => t.properties.delay >= minDelay).length;
   const losing = trains.filter((t) => t.properties.losing).length;
   document.getElementById("area").innerHTML = `<div class="headline">${late} of ${trains.length} trains late</div>
-    <div class="meta">${losing} losing time · updated ${hhmm(now)} · tap a train</div>`;
+    <div class="meta">${losing} losing time · updated ${hhmm(now)} · tap a train</div>${tooBusy ? '<div class="meta">Trams and U-Bahn are left out: too many in this area.</div>' : ""}`;
 
   const map = await mapReady;
   map.getSource("trains").setData(points(trains));
