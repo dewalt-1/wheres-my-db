@@ -97,7 +97,19 @@ Both are independently testable. Both ship in this repo.
 
 ## Quick start
 
-Build it:
+### Claude Desktop: one file, no terminal
+
+1. Download [wheres-my-db.mcpb](https://github.com/dewalt-1/wheres-my-db/releases/latest/download/wheres-my-db.mcpb).
+2. Double-click it. Claude Desktop opens and shows what will be installed. Click **Install**.
+   - If nothing opens: in Claude Desktop, go to **Settings > Extensions > Advanced settings**, click **Install Extension** and choose the file.
+3. The two DB key fields are optional. Leave them empty, or fill them in later ([what the key adds](#using-the-db-api-optional)).
+4. Start a new chat and ask: *Is ICE 597 on time today?*
+
+You don't need to install anything else: Claude Desktop brings its own copy of Node.js. For a new version, download the file and install it again.
+
+### All other agents: build it
+
+You need [Node.js](https://nodejs.org) 20 or newer.
 
 ```bash
 git clone https://github.com/<you>/wheres-my-db.git
@@ -118,23 +130,6 @@ Open a `claude` session, run `/mcp` to confirm `db-mcp` is connected with 7 tool
 ```
 Is ICE 597 on time today?
 ```
-
-### Wire into Claude Desktop
-
-Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "db-mcp": {
-      "command": "node",
-      "args": ["/absolute/path/to/wheres-my-db/packages/db-mcp/dist/index.js"]
-    }
-  }
-}
-```
-
-Then symlink the skill the same way and fully quit + relaunch Claude Desktop.
 
 ### Wire into Codex CLI
 
@@ -251,11 +246,7 @@ It asks for the Client ID and the Client Secret (hidden as you type), checks the
 claude mcp add db-mcp -s user -e DB_CLIENT_ID=your-client-id -e DB_API_KEY=your-client-secret -- node "$PWD/packages/db-mcp/dist/index.js"
 ```
 
-For Claude Desktop, add an `env` block next to `command` and `args`:
-
-```json
-"env": { "DB_CLIENT_ID": "your-client-id", "DB_API_KEY": "your-client-secret" }
-```
+In Claude Desktop, open **Settings > Extensions > Where's My DB?** and fill in the two key fields. The Client Secret goes into "DB API Key".
 
 Codex, opencode and Hermes have an equivalent environment setting in their MCP config.
 
@@ -327,6 +318,14 @@ To check the real services are still reachable and shaped as expected:
 ```bash
 npm run smoke -w db-mcp
 ```
+
+To build the file for Claude Desktop (`dist/wheres-my-db.mcpb`):
+
+```bash
+npm run bundle
+```
+
+The script starts the finished copy once and asks it for its tools, so a file that doesn't start is never built.
 
 To see the line-ahead estimate on live data (it finds trains that are held right now and checks the trains following them):
 

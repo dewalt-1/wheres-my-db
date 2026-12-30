@@ -27,6 +27,15 @@ describe("DB credentials", () => {
     expect(fromEnv).toEqual({ clientId: "env-id", apiKey: "env-key", source: "environment" });
   });
 
+  it("ignores a key field that was left empty in Claude Desktop", () => {
+    const { env, missingEnvFile } = sandbox();
+    // An empty optional field can arrive as the placeholder from the manifest.
+    const empty = { DB_CLIENT_ID: "${user_config.db_client_id}", DB_API_KEY: "${user_config.db_api_key}" };
+    expect(loadDbCredentials({ env: { ...env, ...empty }, envFile: missingEnvFile })).toBeNull();
+    saveDbCredentials({ clientId: "id", apiKey: "secret" }, env);
+    expect(loadDbCredentials({ env: { ...env, ...empty }, envFile: missingEnvFile })?.source).toBe("config file");
+  });
+
   it("saves to the config file readable only by the user, loads it, and removes it", () => {
     const { env, missingEnvFile } = sandbox();
     const file = saveDbCredentials({ clientId: "id", apiKey: "secret" }, env);
