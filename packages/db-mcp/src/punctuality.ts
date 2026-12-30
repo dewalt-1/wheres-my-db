@@ -19,6 +19,8 @@ export interface UsualPunctuality {
   onTime: number;
   within15: number;
   cancelledRuns?: number;
+  /** Share (0-1) of runs that are cancelled. */
+  cancelledShare?: number;
   typicalDelay?: number;
   /** One run in ten is at least this late. */
   badDelay?: number;
@@ -119,8 +121,8 @@ export class PunctualityStore {
     if (exact) return exact;
     const atStation = this.table.lines[`${line}|${stationKey(train.stationName)}`];
     if (atStation) {
-      const { cancelled: _share, ...rest } = decode(atStation, 0);
-      return { basis: "line", ...rest };
+      const { cancelled, ...rest } = decode(atStation, 0);
+      return { basis: "line", ...rest, cancelledShare: cancelled / 63 };
     }
     const all = this.table.kinds[kind];
     return all && { basis: "kind", runs: all[0], onTime: all[1], within15: all[2] };
@@ -148,7 +150,7 @@ export class PunctualityStore {
     }
     if (best < 0) return undefined;
     const { cancelled, ...rest } = decode(packed, best + 4);
-    return { basis: "train", ...rest, cancelledRuns: cancelled };
+    return { basis: "train", ...rest, cancelledRuns: cancelled, cancelledShare: cancelled / rest.runs };
   }
 
   /**

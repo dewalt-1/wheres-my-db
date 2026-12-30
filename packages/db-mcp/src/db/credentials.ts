@@ -41,7 +41,8 @@ export function loadDbCredentials(
   opts: { env?: NodeJS.ProcessEnv; envFile?: string } = {},
 ): DbCredentials | null {
   const env = opts.env ?? process.env;
-  if (env.DB_CLIENT_ID && env.DB_API_KEY) {
+  // A key field left empty in Claude Desktop can arrive as "${user_config…}".
+  if (env.DB_CLIENT_ID && env.DB_API_KEY && !env.DB_API_KEY.startsWith("${")) {
     return { clientId: env.DB_CLIENT_ID, apiKey: env.DB_API_KEY, source: "environment" };
   }
   const file = configFilePath(env);

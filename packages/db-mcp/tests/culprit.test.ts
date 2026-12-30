@@ -12,7 +12,7 @@ const status = {
 } as TrainStatus;
 const train = (over: Partial<TrainInArea>) =>
   ({ tripId: "o", trainName: "RE19", mode: "REGIONAL_RAIL", fromStation: "X", toStation: "Y", fromLat: 51.3, fromLon: 7, toLat: 51.4, toLon: 7,
-    predictedDeparture: "", predictedArrival: "", delayMinutes: 20, lat: 51.35, lon: 7, progress: 0.5, delayGainedOnSegmentMinutes: 0, likelyStuck: false, realTime: true, ...over }) as TrainInArea;
+    predictedDeparture: "", predictedArrival: "", delayMinutes: 20, lat: 51.35, lon: 7, progress: 0.5, delayGainedOnSegmentMinutes: 0, losingTime: false, realTime: true, ...over }) as TrainInArea;
 
 describe("trainsOnStretch", () => {
   const found = (over: Partial<TrainInArea>) => trainsOnStretch(status, 0, 1, [train(over)]).length;
@@ -81,6 +81,22 @@ describe("findCulprit", () => {
     it("is only possible when one is an S-Bahn and the other is not", () => {
       expect(fault({ mode: "SUBURBAN" })).toMatchObject({ confidence: "possible", evidence: expect.arrayContaining(["may use separate tracks"]) });
     });
+  });
+  it("passes on notices from other trains only if they are about the line being blocked or slow", () => {
+    // Texts as DB sent them on 30 Dec 2026, except the last two.
+    const texts: Array<[cause: string, text: string]> = [
+      ["UNKNOWN_CAUSE", "Due to vehicle availability, there will be a platform change on the RE 14 line in Dorsten until further notice and therefore a necessary change of train."],
+      ["UNKNOWN_CAUSE", "Vehicle without WiFi and 1st class car."],
+      ["CONSTRUCTION", "Due to construction work, there will be train and partial cancellations between Düsseldorf Hbf and Krefeld Hbf"],
+      ["TECHNICAL_PROBLEM_RAILWAY_SECTION", "Repair work on a set of switches"],
+      ["UNKNOWN_CAUSE", "The line between Bonn and Remagen is closed. Expect delays."],
+    ];
+    const boards = [{ station: "Essen Hbf", trains: [{
+      journeyId: "j", name: "RE19", number: "1", scheduled: "", time: "", cancelled: false, causes: [], quality: [],
+      disruptions: texts.map(([cause, text], i) => ({ id: String(i), cause, text })),
+    }] }];
+    const { notices } = findCulprit({ delayMinutes: 45, mode: "HIGHSPEED_RAIL", suspects: [{ train: train({}), number: "20024", order: "ahead" }], boards, ownReasons: [] });
+    expect(notices?.map((n) => n.text)).toEqual([texts[3][1], texts[4][1]]);
   });
   it("does not suspect an S-Bahn of holding up a mainline train just for being late", () => {
     expect(find({ mode: "SUBURBAN" }, "ahead").status).toBe("none-found");

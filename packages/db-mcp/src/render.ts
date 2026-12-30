@@ -4,7 +4,21 @@
 
 import { describeLineAhead } from "./line-ahead.js";
 import { routeChanges } from "./route-changes.js";
-import type { Culprit, LineAhead, OnTimeOdds, RouteCountries, TrainInArea, TrainNotices, TrainStatus } from "./types.js";
+import { describeSources } from "./second-source.js";
+import { describeTimeLoss } from "./time-loss.js";
+import type {
+  Culprit,
+  JourneyOption,
+  LineAhead,
+  NextTrainChange,
+  OnTimeOdds,
+  RouteCountries,
+  SourcesDisagree,
+  TimeLoss,
+  TrainInArea,
+  TrainNotices,
+  TrainStatus,
+} from "./types.js";
 
 const NAME_WIDTH = 30;
 const TRACK_WIDTH = 9;
@@ -85,6 +99,60 @@ function culpritLines(c: Culprit): string[] {
   return out;
 }
 
+function changeLine(c: NextTrainChange): string {
+  const what = `Your change${c.atStation ? ` at ${c.atStation}` : ""} to ${c.nextTrain}`;
+  if (c.minutesNow === undefined) return `${what}: ${c.reason ?? "unknown"}.`;
+  const gap = c.minutesNow >= 0 ? `${c.minutesNow} min as it looks now` : `it leaves ${-c.minutesNow} min before you arrive, as it looks now`;
+  return `${what}: ${gap} (${c.plannedMinutes} planned)${c.chancePercent === undefined ? "" : `, ${chance(c.chancePercent)} you make it`}.`;
+}
+
+/** Journey options, each as a vertical line: ● start, ◇ change, ○ arrival. */
+export function renderJourneys(options: JourneyOption[]): string {
+  const row = (marker: string, name: string, rest: string) => ` ${marker}  ${fit(name, NAME_WIDTH)} ${rest}`.trimEnd();
+  const late = (live: boolean, minutes: number) => (live && minutes >= 1 ? `  +${minutes} min` : "");
+  return options
+    .map((option, n) => {
+      const rides = option.legs.filter((l) => l.tripId !== undefined);
+      if (rides.length === 0) return `${n + 1}) on foot`;
+      const first = rides[0];
+      const end = rides[rides.length - 1];
+      const changes = rides.length - 1;
+      const count = changes === 0 ? "direct" : `${changes} change${changes > 1 ? "s" : ""}`;
+      const lines = [`${n + 1}) ${hhmm(first.scheduledDeparture)} → ${hhmm(end.scheduledArrival)}, ${count}`];
+      rides.forEach((ride, i) => {
+        if (i === 0) {
+          lines.push(row("●", ride.from.name, `${hhmm(ride.scheduledDeparture)}${late(ride.realTime, ride.departureDelayMinutes)}`));
+        } else {
+          const before = rides[i - 1];
+          const change = option.changes?.[i - 1];
+          const odds = change?.chancePercent === undefined ? "" : `: ${chance(change.chancePercent)} you make it`;
+          lines.push(row("◇", before.to.name, `${hhmm(before.predictedArrival)} → ${hhmm(ride.predictedDeparture)}, ${change?.minutes ?? "?"} min to change${odds}`));
+          if (change?.ifMissed) {
+            const { trains, laterMinutes } = change.ifMissed;
+            lines.push(` │  if you miss it: ${trains.join(" + ")}, ${laterMinutes >= 1 ? `${laterMinutes} min later` : "no later"} at ${end.to.name}`);
+          }
+        }
+        const usual = ride.usual ? ` (usually within 5 min: ${chance(ride.usual.onTimePercent)})` : "";
+        lines.push(` │  ${ride.trainName}${ride.cancelled ? " ✕ cancelled" : usual}`);
+      });
+      lines.push(row("○", end.to.name, `${hhmm(end.scheduledArrival)}${late(end.realTime, end.arrivalDelayMinutes)}`));
+      return lines.join("\n");
+    })
+    .join("\n\n");
+}
+
+/** What the checks found, drawn around the route. */
+export interface StripExtras {
+  timeLoss?: TimeLoss;
+  sourcesDisagree?: SourcesDisagree;
+  change?: NextTrainChange;
+  notices?: TrainNotices;
+  lineAhead?: LineAhead;
+  countries?: RouteCountries;
+  culprit?: Culprit;
+  odds?: OnTimeOdds;
+}
+
 /**
  * One train's route as a vertical line: ● stops already passed, ○ stops
  * ahead, ▼ where the train is now, with the delay at every stop.
@@ -93,11 +161,7 @@ export function renderTrainStrip(
   status: TrainStatus,
   now: number = Date.now(),
   boardingStopIndex?: number,
-  notices?: TrainNotices,
-  lineAhead?: LineAhead,
-  countries?: RouteCountries,
-  culprit?: Culprit,
-  odds?: OnTimeOdds,
+  { timeLoss, sourcesDisagree, change, notices, lineAhead, countries, culprit, odds }: StripExtras = {},
 ): string {
   const lines: string[] = [];
   const liveNote = status.realTime ? "live" : "timetable only, no live data";
@@ -112,6 +176,9 @@ export function renderTrainStrip(
   if (skipped.length > 0) {
     lines.push(`✕ Skips ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? ` and ${skipped.length - 4} more` : ""}`);
   }
+  if (timeLoss) lines.push(...describeTimeLoss(timeLoss));
+  if (sourcesDisagree) lines.push(describeSources(sourcesDisagree));
+  if (change) lines.push(changeLine(change));
 
   const passed = status.stopovers.map((stop) => {
     const leftAt = stop.predictedDeparture ?? stop.predictedArrival;
@@ -166,19 +233,20 @@ export function renderTrainStrip(
  */
 export function renderLateTrains(
   trains: TrainInArea[],
-  summary: { trainsChecked: number },
+  summary: { trainsChecked: number; leftOut?: string[] },
 ): string {
-  const stuck = trains.filter((t) => t.likelyStuck).length;
+  const losing = trains.filter((t) => t.losingTime).length;
   const lines = [
-    `${trains.length} of ${summary.trainsChecked} trains late, ${stuck} likely stuck`,
+    `${trains.length} of ${summary.trainsChecked} trains late, ${losing} losing time`,
   ];
+  if (summary.leftOut) lines.push("Trams and U-Bahn are left out: too many in this area. A smaller radius shows them.");
   if (trains.length === 0) return lines.join("\n");
 
   for (const train of trains.slice(0, MAX_LATE_TRAINS)) {
     const at = Math.min(TRACK_WIDTH - 1, Math.floor(train.progress * TRACK_WIDTH));
     const track = `${"━".repeat(at)}▶${"━".repeat(TRACK_WIDTH - 1 - at)}`;
     const delay = `+${train.delayMinutes}`.padStart(5);
-    const flag = [train.likelyStuck ? "⚠ likely stuck" : "", train.feedsDisagree ? "⚠ feeds disagree" : ""]
+    const flag = [train.losingTime ? "⚠ losing time" : "", train.feedsDisagree ? "⚠ feeds disagree" : ""]
       .filter(Boolean)
       .map((f) => `  ${f}`)
       .join("");

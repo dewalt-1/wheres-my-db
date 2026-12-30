@@ -41,8 +41,8 @@ const LONG_DISTANCE_MODES = ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"] as
 /** Train names that only ever run as long-distance trains. */
 const LONG_DISTANCE_NAME = /^(ICE|ECE|EC|IC|EN|NJ|RJX|RJ|TGV|FLX|THA|EST|ES)\s*\d/i;
 
-/** A train losing at least this much time between two stops is flagged likelyStuck. */
-const STUCK_MIN_GAIN_MINUTES = 10;
+/** A train losing at least this much time between two stops is flagged losingTime. */
+const LOSING_TIME_MINUTES = 10;
 /** A segment scheduled longer than this skips stops. */
 const MAX_STOP_TO_STOP_MINUTES = 60;
 const FEEDS_DISAGREE_MINUTES = 10;
@@ -528,16 +528,18 @@ export class TransitousClient {
   /**
    * Trains currently moving inside a bounding box, with an interpolated
    * position and the predicted delay at their next stop. Rail only.
+   * Transitous refuses an area with more than about 8,000 vehicles, most of
+   * them buses ("too_many"); `trainsOnly` leaves out buses, trams and U-Bahn.
    */
   async getTrainsInArea(box: {
     minLat: number;
     minLon: number;
     maxLat: number;
     maxLon: number;
-  }): Promise<TrainInArea[]> {
+  }, trainsOnly = false): Promise<TrainInArea[]> {
     const now = Date.now();
     const raw = await this.get("/api/v5/map/trips", {
-      zoom: "10",
+      zoom: trainsOnly ? "8" : "10",
       min: `${box.minLat},${box.minLon}`,
       max: `${box.maxLat},${box.maxLon}`,
       startTime: new Date(now).toISOString(),
@@ -600,7 +602,7 @@ export class TransitousClient {
         lon: fromLon + (toLon - fromLon) * progress,
         progress,
         delayGainedOnSegmentMinutes: gained,
-        likelyStuck: gained >= STUCK_MIN_GAIN_MINUTES && !skipsStops,
+        losingTime: gained >= LOSING_TIME_MINUTES && !skipsStops,
         realTime: seg.realTime === true,
       };
       // A trip can appear on several segments; keep the one in progress now.
@@ -612,6 +614,7 @@ export class TransitousClient {
       const differ =
         Math.abs(kept.delayMinutes - dropped.delayMinutes) >= FEEDS_DISAGREE_MINUTES ||
         Math.abs(kept.fromLat - dropped.fromLat) > 0.01 || Math.abs(kept.fromLon - dropped.fromLon) > 0.01;
+      if (dropped.realTime && feedOf(kept.tripId) !== feedOf(dropped.tripId)) kept.otherTripId = dropped.tripId;
       // Say so, so nobody states either as fact.
       if (dropped.feedsDisagree || (kept.realTime && dropped.realTime && differ)) kept.feedsDisagree = true;
     });
@@ -654,12 +657,13 @@ export class TransitousClient {
         headers: { "User-Agent": this.userAgent, Accept: "application/json" },
       });
       if (!res.ok) {
+        const tooMany = res.status === 422 && (await res.text()).includes("too many trips");
         throw new ProviderError(
           res.status === 429
             ? "Transitous is getting too many requests from here; wait a minute and try again"
             : `transitous ${path} returned HTTP ${res.status}`,
           "transitous",
-          res.status === 404 ? "not_found" : "http",
+          res.status === 404 ? "not_found" : tooMany ? "too_many" : "http",
         );
       }
       try {

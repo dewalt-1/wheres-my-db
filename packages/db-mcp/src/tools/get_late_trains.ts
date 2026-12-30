@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { TransitousClient } from "../clients/transitous.js";
+import { ProviderError } from "../errors.js";
 import { areaMapUrl } from "../map-link.js";
 import { renderLateTrains } from "../render.js";
 import type { SourcedResponse, TrainInArea } from "../types.js";
@@ -18,22 +19,24 @@ const MAX_LISTED = 20;
 
 type LateTrain = Pick<
   TrainInArea,
-  "tripId" | "trainName" | "mode" | "fromStation" | "toStation" | "delayMinutes" | "delayGainedOnSegmentMinutes" | "likelyStuck" | "feedsDisagree" | "realTime"
+  "tripId" | "trainName" | "mode" | "fromStation" | "toStation" | "delayMinutes" | "delayGainedOnSegmentMinutes" | "losingTime" | "feedsDisagree" | "realTime"
 >;
 
 interface LateTrainsData {
   trainsChecked: number;
   lateCount: number;
-  likelyStuckCount: number;
+  losingTimeCount: number;
   /** Late trains per kind, e.g. { SUBURBAN: 20, TRAM: 10 }. */
   lateByMode: Record<string, number>;
+  /** Kinds not counted, because the area has too many vehicles for one answer. */
+  leftOut?: string[];
   /** The worst ones only; the counts above cover all of them. */
   lateTrains: LateTrain[];
 }
 
 function listed(t: TrainInArea): LateTrain {
-  const { tripId, trainName, mode, fromStation, toStation, delayMinutes, delayGainedOnSegmentMinutes, likelyStuck, feedsDisagree, realTime } = t;
-  return { tripId, trainName, mode, fromStation, toStation, delayMinutes, delayGainedOnSegmentMinutes, likelyStuck, feedsDisagree, realTime };
+  const { tripId, trainName, mode, fromStation, toStation, delayMinutes, delayGainedOnSegmentMinutes, losingTime, feedsDisagree, realTime } = t;
+  return { tripId, trainName, mode, fromStation, toStation, delayMinutes, delayGainedOnSegmentMinutes, losingTime, feedsDisagree, realTime };
 }
 
 export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsInArea">) {
@@ -41,7 +44,7 @@ export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsI
     spec: {
       name: "get_late_trains",
       description:
-        "Trains currently running late around a point (station coordinates from resolve_station). lateCount, likelyStuckCount and lateByMode count all of them; lateTrains lists the worst 20. Each has the two stops it is between, its predicted delay at its next stop, and likelyStuck=true when it is losing 10+ minutes between two stops (an inference, not a confirmed standstill). feedsDisagree=true means two data sources report this run with clearly different delays or positions; say so rather than picking one. Also returns a text diagram and a link to a live map of the area. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. Give the map link straight away. Default radius 40 km, default minimum delay 5 min.",
+        "Trains currently running late around a point (station coordinates from resolve_station). lateCount, losingTimeCount and lateByMode count all of them; lateTrains lists the worst 20. Each has the two stops it is between, its predicted delay at its next stop, and losingTime=true when it is losing 10+ minutes between two stops (it may be held or already moving again; get_train_status says more about one train). feedsDisagree=true means two data sources report this run with clearly different delays or positions; say so rather than picking one. Also returns a text diagram and a link to a live map of the area. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. Give the map link straight away. Default radius 40 km, default minimum delay 5 min. leftOut lists the kinds that are not counted, in an area with too many vehicles: say so, and offer a smaller radius.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -60,11 +63,12 @@ export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsI
       const minDelay = minDelayMinutes ?? 5;
       const dLat = radius / KM_PER_DEGREE_LAT;
       const dLon = radius / (KM_PER_DEGREE_LAT * Math.cos((lat * Math.PI) / 180));
-      const trains = await client.getTrainsInArea({
-        minLat: lat - dLat,
-        minLon: lon - dLon,
-        maxLat: lat + dLat,
-        maxLon: lon + dLon,
+      const box = { minLat: lat - dLat, minLon: lon - dLon, maxLat: lat + dLat, maxLon: lon + dLon };
+      let leftOut: string[] | undefined;
+      const trains = await client.getTrainsInArea(box).catch((err) => {
+        if (!(err instanceof ProviderError && err.kind === "too_many")) throw err;
+        leftOut = ["TRAM", "SUBWAY"];
+        return client.getTrainsInArea(box, true);
       });
       const lateTrains = trains
         .filter((t) => t.delayMinutes >= minDelay)
@@ -75,12 +79,13 @@ export function makeGetLateTrainsTool(client: Pick<TransitousClient, "getTrainsI
         data: {
           trainsChecked: trains.length,
           lateCount: lateTrains.length,
-          likelyStuckCount: lateTrains.filter((t) => t.likelyStuck).length,
+          losingTimeCount: lateTrains.filter((t) => t.losingTime).length,
           lateByMode,
+          ...(leftOut && { leftOut }),
           lateTrains: lateTrains.slice(0, MAX_LISTED).map(listed),
         },
         source: "transitous",
-        diagram: renderLateTrains(lateTrains, { trainsChecked: trains.length }),
+        diagram: renderLateTrains(lateTrains, { trainsChecked: trains.length, leftOut }),
         mapUrl: areaMapUrl(lat, lon, radius, minDelay),
       };
     },

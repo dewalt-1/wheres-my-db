@@ -26,6 +26,11 @@ function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }): n
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Two places that are the same station, whichever source they come from. */
+export function sameStop(a: { lat: number; lon: number }, b: { lat: number; lon: number }): boolean {
+  return km(a, b) <= SAME_STOP_KM;
+}
+
 const arrivalMs = (s: Stopover) => Date.parse(s.predictedArrival ?? s.predictedDeparture ?? "");
 const leftMs = (s: Stopover) => Date.parse(s.predictedDeparture ?? s.predictedArrival ?? "");
 
@@ -95,7 +100,7 @@ export function analyseLineAhead(
   let trainsAhead = 0;
   let worst: { extra: number; train: TrainInArea } | undefined;
   for (const other of others) {
-    if (other.tripId === status.tripId || NON_TRAIN_MODES.has(other.mode)) continue;
+    if (other.tripId === status.tripId || other.otherTripId === status.tripId || NON_TRAIN_MODES.has(other.mode)) continue;
     const from = indexNear({ lat: other.fromLat, lon: other.fromLon });
     const to = indexNear({ lat: other.toLat, lon: other.toLon });
     // Same direction, on the stretch the user's train still has to cover.
@@ -134,7 +139,7 @@ export function analyseLineAhead(
       toStation: t.toStation,
       nearStation: t.progress < 0.5 ? t.fromStation : t.toStation,
       delayMinutes: t.delayMinutes,
-      likelyStuck: t.likelyStuck,
+      losingTime: t.losingTime,
     },
     confidence: sameKind ? "likely" : "possible",
     trainsAhead,
@@ -147,7 +152,7 @@ export function describeLineAhead(line: LineAhead): string | undefined {
     const official = line.officialDelayMinutes && line.officialDelayMinutes >= 1
       ? `Officially ${line.officialDelayMinutes} min late`
       : "Officially on time";
-    const what = line.cause.likelyStuck
+    const what = line.cause.losingTime
       ? "is held"
       : line.cause.delayMinutes >= 5
         ? `is running ${line.cause.delayMinutes} min late`

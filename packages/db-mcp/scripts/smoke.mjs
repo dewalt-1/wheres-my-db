@@ -51,9 +51,9 @@ if (koeln) {
     });
   }
   if (frankfurt) {
-    await check("plan_journey", "plan_journey", { fromStationId: koeln.id, toStationId: frankfurt.id }, (d) => `${d.length} options, ${d.reduce((n, o) => n + o.riskyTransfers.length, 0)} risky transfer(s)`);
+    await check("plan_journey", "plan_journey", { fromStationId: koeln.id, toStationId: frankfurt.id }, (d) => `${d.length} options, ${d.reduce((n, o) => n + o.riskyTransfers.length, 0)} risky transfer(s), ${d.flatMap((o) => o.changes).filter((c) => c.chancePercent !== undefined).length} change(s) with a chance`);
   }
-  await check("get_late_trains", "get_late_trains", { lat: koeln.lat, lon: koeln.lon }, (d) => `${d.trainsChecked} trains checked, ${d.lateCount} late, ${d.lateTrains.filter((t) => t.likelyStuck).length} likely stuck`);
+  await check("get_late_trains", "get_late_trains", { lat: koeln.lat, lon: koeln.lon }, (d) => `${d.trainsChecked} trains checked, ${d.lateCount} late, ${d.lateTrains.filter((t) => t.losingTime).length} losing time`);
   await check("get_weather_risk", "get_weather_risk", { lat: koeln.lat, lon: koeln.lon }, (d) => {
     if (d.warningsUnavailable) throw new Error("weather service unreachable");
     return `${d.warnings.length} warning(s) for Köln`;

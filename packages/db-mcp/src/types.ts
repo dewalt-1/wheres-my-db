@@ -102,6 +102,30 @@ export interface JourneyOption {
   legs: JourneyLeg[];
   /** Transfers flagged when the live gap between two trains is under the buffer. */
   riskyTransfers: Array<{ atStation: string; reason: string }>;
+  /** Every change between two trains, in order. */
+  changes?: JourneyChange[];
+}
+
+export interface JourneyChange {
+  atStation: string;
+  /** Between arriving and leaving, as it looks now. */
+  minutes: number;
+  /** Chance to make it, in steps of 5; absent for trams and buses. */
+  chancePercent?: number;
+  /** The best way on if this change fails. */
+  ifMissed?: { trains: string[]; arrival: string; laterMinutes: number };
+}
+
+/** The user's change from the train they asked about to the next one. */
+export interface NextTrainChange {
+  atStation?: string;
+  nextTrain: string;
+  plannedMinutes?: number;
+  /** As it looks now; negative when the next train leaves before yours arrives. */
+  minutesNow?: number;
+  chancePercent?: number;
+  /** Why there is no answer. */
+  reason?: string;
 }
 
 /** A train currently moving between two stops, for area/map queries. */
@@ -131,13 +155,14 @@ export interface TrainInArea {
   /** Minutes of delay added between the last stop and the next one. */
   delayGainedOnSegmentMinutes: number;
   /**
-   * True when the train is losing 10+ minutes between two stops, i.e. it is
-   * probably held or crawling right now. An inference from live predictions,
-   * not a confirmed standstill.
+   * True when the train is losing 10+ minutes between two stops. It may be
+   * held, or it may have been slow and be moving again: one look can't tell.
    */
-  likelyStuck: boolean;
+  losingTime: boolean;
   /** Two feeds report this run and give clearly different delays or positions. */
   feedsDisagree?: boolean;
+  /** The same run's live record in another feed. */
+  otherTripId?: string;
   realTime: boolean;
 }
 
@@ -165,12 +190,42 @@ export interface LineAhead {
     /** The station it is closest to now. */
     nearStation: string;
     delayMinutes: number;
-    likelyStuck: boolean;
+    losingTime: boolean;
   };
   /** likely: both trains use the same kind of tracks. possible: they may run on separate tracks. */
   confidence?: "likely" | "possible";
   /** Trains found ahead on the same stretch and direction. */
   trainsAhead?: number;
+}
+
+/**
+ * Signs that the user's train is losing time right now: on the stretch it is
+ * on, or since an earlier look. Never proof that it stands still.
+ */
+export interface TimeLoss {
+  status: "losing-time" | "no-sign" | "not-checked";
+  reason?: string;
+  /** "between Duisburg Hbf and Arnhem Centraal" or "at Köln Hbf" */
+  where?: string;
+  lastStop?: string;
+  nextStop?: string;
+  /** At a platform rather than between two stops. */
+  standing?: boolean;
+  /** Set when it has been here clearly longer than planned. */
+  minutesOnStretch?: number;
+  plannedMinutes?: number;
+  /** Set when the operator expects it to lose 10+ minutes here. */
+  losingMinutes?: number;
+  /** Its time at the next stop at an earlier look and now (ISO 8601), and how long ago that look was. */
+  slipped?: { from: string; to: string; minutes: number; inMinutes: number };
+}
+
+/** Two sources report the same train and differ clearly at a stop. */
+export interface SourcesDisagree {
+  atStation: string;
+  /** From the smaller to the larger figure, in steps of 5. */
+  delayMinutes: { low: number; high: number };
+  records: Array<{ source: string; delayMinutes: number }>;
 }
 
 /** A notice DB has attached to a train at a station. */

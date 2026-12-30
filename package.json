@@ -10,6 +10,7 @@
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "bundle": "npm run bundle -w db-mcp",
     "setup-db-api": "npm run setup-db-api -w db-mcp",
     "db-api-status": "npm run db-api-status -w db-mcp"
   },
