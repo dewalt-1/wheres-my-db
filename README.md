@@ -313,7 +313,9 @@ npm test
 
 Tests cover the cache, the data clients, key handling, the tools, and server wiring. Network calls are mocked via [msw](https://mswjs.io), using trimmed real responses as fixtures; failure modes (timeout, 5xx, malformed bodies) are part of the test surface.
 
-To check the real services are still reachable and shaped as expected:
+GitHub runs these tests for every pull request, and once a day it calls every tool against the real services.
+
+To check yourself that the real services are still reachable and shaped as expected:
 
 ```bash
 npm run smoke -w db-mcp

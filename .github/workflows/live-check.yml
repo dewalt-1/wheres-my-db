@@ -1,0 +1,26 @@
+# Calls every tool once a day against the real train and weather services.
+# The tests use saved answers, so only this notices when a service changes.
+# GitHub sends an email when it fails.
+name: Live check
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # 7:17 in winter, 8:17 in summer (German time)
+  workflow_dispatch: # adds a "Run workflow" button on GitHub
+
+permissions:
+  contents: read
+
+jobs:
+  live-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # A service can be busy for a moment: try again after five minutes.
+      - run: npm run smoke -w db-mcp || (sleep 300 && npm run smoke -w db-mcp)
