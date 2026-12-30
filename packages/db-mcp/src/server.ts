@@ -109,7 +109,7 @@ const SERVER_INSTRUCTIONS = [
   "Always include that diagram in your reply, unchanged, inside a code block so the columns line up, even when your answer is short. Do not redraw, summarise or drop it.",
   "For get_late_trains give the Live map link straight away. For get_train_status answer first, then ask if the user wants a live view, and give the link only if they say yes.",
   "Asked how likely a train is on time, use the odds in get_train_status (or `usual` per leg in plan_journey) and say what they are based on; for another day, find the train with find_train and that day's time.",
-  "If get_train_status says a train looks stuck, open your answer with that. If it says 'losing time', offer to check again in about 5 minutes: only a second look shows whether the train stands still.",
+  "If get_train_status says a train is losing time, open your answer with that and offer to check again in about 5 minutes. Don't call the train stuck: no source shows that. If the user is on board and says it stands still, believe them.",
   "Asked whether the user will make a connection, call get_train_status for their train with nextTripId (the next train) and exitLat/exitLon (where they change), or read changes in plan_journey; give the chance and what happens if they miss it.",
   "Where a train is flagged 'feeds disagree', two data sources give different delays or positions: say so rather than stating either as fact.",
 ].join(" ");

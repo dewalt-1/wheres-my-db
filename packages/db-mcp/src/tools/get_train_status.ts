@@ -12,7 +12,7 @@ import { renderTrainStrip } from "../render.js";
 import { analyseLineAhead, boxAround, lastPassedIndex, sameStop, stretchAhead } from "../line-ahead.js";
 import { changeTo } from "../connection.js";
 import { compareSources, otherRecordOf } from "../second-source.js";
-import { EstimateMemory, stuckSigns } from "../stuck.js";
+import { EstimateMemory, timeLoss } from "../time-loss.js";
 import type {
   Culprit,
   LineAhead,
@@ -24,7 +24,7 @@ import type {
   SourcedResponse,
   SourcesDisagree,
   Stopover,
-  StuckSigns,
+  TimeLoss,
   TrainInArea,
   TrainNotices,
   TrainStatus,
@@ -42,7 +42,7 @@ export type NoticeSource = Pick<OpenBoardsClient, "getNoticesForTrain" | "getBoa
 
 export type TrainStatusResult = TrainStatus & {
   /** Signs that the train stands still or crawls right now. Needs no DB key. */
-  stuck: StuckSigns;
+  timeLoss: TimeLoss;
   /** Set when two sources differ by 10+ minutes where the user gets off or boards. */
   sourcesDisagree?: SourcesDisagree;
   /** The user's change to the train given as nextTripId. */
@@ -402,7 +402,7 @@ export function makeGetTrainStatusTool(
     spec: {
       name: "get_train_status",
       description:
-        "Full per-stop status for one train run: scheduled and predicted times, arrival and departure delay in minutes at every stop, platform changes, cancellations and service alerts. Takes a tripId from find_train, get_departures or plan_journey. If you know where the user boards, pass that station's coordinates as boardLat/boardLon so their stop is marked. If routeChanges.changed is true, open your answer with it: boardingStopCancelled means the train does not stop where the user boards, endsEarlyAt means it stops short of its planned end; then offer alternatives with plan_journey. stuck: 'looks-stuck' means the train's expected time keeps moving later from look to look, so it is probably standing still or crawling: open your answer with that and call the official time unreliable. 'losing-time' means it lost time on this stretch, but one look can't tell whether it still stands: say so and offer to check again; call this tool again with the same tripId about 5 minutes later and the two looks are compared. change: pass the next train's tripId as nextTripId, with exitLat/exitLon for the station where the user changes, to answer whether they will make their connection: minutesNow is the gap as it looks now, chancePercent the chance to make it given how such delays usually develop; if it is low, look for the next way on with plan_journey from that station. sourcesDisagree: two sources give different delays at the user's stop; give both figures and the range, and state neither as fact. odds says how likely the train is on time (less than 6 minutes late, DB's rule) at the stop where the user gets off (exitLat/exitLon), else where they board: 'running' is what became of past trains this late this long before a stop, 'usual' is this train's record over the past months, 'line-now' (trams, U-Bahn) is only how the line runs right now and not a probability. Give it as a rough chance with what it is based on, never as a promise. lineAhead checks the train against other trains ahead of it on its route: status 'held-up' means a train ahead will hold it up, with an estimate beyond the official prediction. Also returns a text diagram of the route and a link to a live map of this train. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. boardingNotices holds DB's notices at the boarding stop (delay reasons, missing catering, missing coaches, bike spaces, disruptions); status 'off' means the optional DB API key is not configured. culprit looks for the train holding this one up when it is 10+ minutes late: candidates are suspects with evidence and a confidence, never certain, so say 'may be' and give the evidence; queuedBehind are trains stuck behind it and not the cause; otherFaults may run the other way; notices are DB's disruption texts along the stretch (DB key). If status is 'none-found', say the train holding it up could not be identified. countries.abroad lists the stops ahead that are outside Germany, by country: German sources (DB, the German feed) don't carry disruption notices there, so tell the user that part isn't covered and, if you can search the web, check that country's rail operator for disruptions. Answer the user's question first, then ask whether they want the live view; give the link only if they say yes.",
+        "Full per-stop status for one train run: scheduled and predicted times, arrival and departure delay in minutes at every stop, platform changes, cancellations and service alerts. Takes a tripId from find_train, get_departures or plan_journey. If you know where the user boards, pass that station's coordinates as boardLat/boardLon so their stop is marked. If routeChanges.changed is true, open your answer with it: boardingStopCancelled means the train does not stop where the user boards, endsEarlyAt means it stops short of its planned end; then offer alternatives with plan_journey. timeLoss: 'losing-time' means the train takes clearly longer than planned on this stretch, or its expected time slipped since you last called this tool for it (slipped): open your answer with those facts, say that about 1 in 5 such trains lose 3+ more minutes within 10 minutes, and offer to check again with the same tripId about 5 minutes later. Don't call the train stuck: many such trains are moving again already. change: pass the next train's tripId as nextTripId, with exitLat/exitLon for the station where the user changes, to answer whether they will make their connection: minutesNow is the gap as it looks now, chancePercent the chance to make it given how such delays usually develop; if it is low, look for the next way on with plan_journey from that station. sourcesDisagree: two sources give different delays at the user's stop; give both figures and the range, and state neither as fact. odds says how likely the train is on time (less than 6 minutes late, DB's rule) at the stop where the user gets off (exitLat/exitLon), else where they board: 'running' is what became of past trains this late this long before a stop, 'usual' is this train's record over the past months, 'line-now' (trams, U-Bahn) is only how the line runs right now and not a probability. Give it as a rough chance with what it is based on, never as a promise. lineAhead checks the train against other trains ahead of it on its route: status 'held-up' means a train ahead will hold it up, with an estimate beyond the official prediction. Also returns a text diagram of the route and a link to a live map of this train. Always put this diagram in your reply, unchanged, in a code block, even in a short answer: it is part of the answer, not debug output. boardingNotices holds DB's notices at the boarding stop (delay reasons, missing catering, missing coaches, bike spaces, disruptions); status 'off' means the optional DB API key is not configured. culprit looks for the train holding this one up when it is 10+ minutes late: candidates are suspects with evidence and a confidence, never certain, so say 'may be' and give the evidence; queuedBehind are trains stuck behind it and not the cause; otherFaults may run the other way; notices are DB's disruption texts along the stretch (DB key). If status is 'none-found', say the train holding it up could not be identified. countries.abroad lists the stops ahead that are outside Germany, by country: German sources (DB, the German feed) don't carry disruption notices there, so tell the user that part isn't covered and, if you can search the web, check that country's rail operator for disruptions. Answer the user's question first, then ask whether they want the live view; give the link only if they say yes.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -431,7 +431,7 @@ export function makeGetTrainStatusTool(
           ? nearestStopIndex(status.stopovers, { lat: exitLat, lon: exitLon }, Math.max(passed, boarding ?? -1))
           : undefined;
       const matters = stopThatMatters(status, exit ?? boarding, now);
-      const stuck = stuckSigns(status, now, estimates);
+      const loss = timeLoss(status, now, estimates);
       const [boardingNotices, { lineAhead, sourcesDisagree }, { countries }, culprit, odds, change] = await Promise.all([
         lookUpNotices(notices, status, boarding),
         lookUpAhead(client, status, boarding, matters, now),
@@ -446,13 +446,13 @@ export function makeGetTrainStatusTool(
         data: {
           ...answer,
           routeChanges: routeChanges(status, boarding),
-          stuck,
+          timeLoss: loss,
           ...(sourcesDisagree && { sourcesDisagree }),
           ...(change && { change }),
           odds, boardingNotices, lineAhead, countries, culprit,
         },
         source: "transitous",
-        diagram: renderTrainStrip(status, now, boarding, { stuck, sourcesDisagree, change, notices: boardingNotices, lineAhead, countries, culprit, odds }),
+        diagram: renderTrainStrip(status, now, boarding, { timeLoss: loss, sourcesDisagree, change, notices: boardingNotices, lineAhead, countries, culprit, odds }),
         mapUrl: trainMapUrl(status.tripId, boarding),
       };
     },

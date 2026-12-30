@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeStuck, EstimateMemory, stuckSigns } from "../src/stuck.js";
+import { describeTimeLoss, EstimateMemory, timeLoss } from "../src/time-loss.js";
 import type { Stopover, TrainStatus } from "../src/types.js";
 
 const day = (hhmm: string) => `2026-11-23T${hhmm}:00+01:00`;
@@ -31,27 +31,27 @@ function ice124(arnhem: string, over: Partial<TrainStatus> = {}): TrainStatus {
 }
 const fresh = () => new EstimateMemory();
 
-describe("stuckSigns: one look", () => {
+describe("timeLoss: one look", () => {
   it("sees no sign on a train that keeps its time", () => {
-    expect(stuckSigns(ice124("16:37"), at("16:10"), fresh())).toEqual({ status: "no-sign" });
+    expect(timeLoss(ice124("16:37"), at("16:10"), fresh())).toEqual({ status: "no-sign" });
   });
 
   it("says an overdue train is losing time, not that it stands still", () => {
-    expect(stuckSigns(ice124("16:59"), at("16:56"), fresh())).toEqual({
+    expect(timeLoss(ice124("16:59"), at("16:56"), fresh())).toEqual({
       status: "losing-time", where: "between Duisburg Hbf and Arnhem Centraal", lastStop: "Duisburg Hbf", nextStop: "Arnhem Centraal", standing: false,
       minutesOnStretch: 64, plannedMinutes: 44, losingMinutes: 23,
     });
   });
 
   it("does the same when the operator expects it to lose 10+ minutes on this stretch", () => {
-    const signs = stuckSigns(ice124("16:50"), at("16:05"), fresh());
+    const signs = timeLoss(ice124("16:50"), at("16:05"), fresh());
     expect(signs).toMatchObject({ status: "losing-time", losingMinutes: 14 });
     expect(signs.minutesOnStretch).toBeUndefined();
   });
 
   it("notices a train standing at a stop well after it should have left", () => {
     const held = ice124("16:36"); // in at 16:36, planned to wait 2 minutes, now expected to leave 18:30
-    expect(stuckSigns(held, at("16:50"), fresh())).toMatchObject({
+    expect(timeLoss(held, at("16:50"), fresh())).toMatchObject({
       status: "losing-time", where: "at Arnhem Centraal", standing: true, minutesOnStretch: 14, plannedMinutes: 2,
     });
   });
@@ -59,29 +59,29 @@ describe("stuckSigns: one look", () => {
   it("does not mind an early train waiting for its departure time", () => {
     const early = ice124("16:10");
     early.stopovers[2] = stop("Arnhem Centraal", ["16:26", "16:10"], ["16:28", "16:28"]);
-    expect(stuckSigns(early, at("16:27"), fresh())).toEqual({ status: "no-sign" });
+    expect(timeLoss(early, at("16:27"), fresh())).toEqual({ status: "no-sign" });
   });
 
   it("does not take a detour past cancelled stops for lost time", () => {
     const detour = ice124("16:59");
     detour.stopovers.splice(2, 0, stop("Oberhausen Hbf", ["15:50", "15:58"], ["15:51", "15:59"], { cancelled: true }));
-    expect(stuckSigns(detour, at("16:56"), fresh())).toEqual({ status: "no-sign" });
+    expect(timeLoss(detour, at("16:56"), fresh())).toEqual({ status: "no-sign" });
   });
 
   it("is not checked without live data, before departure or after the last stop", () => {
-    expect(stuckSigns(ice124("16:59", { realTime: false }), at("16:56"), fresh())).toEqual({ status: "not-checked", reason: "No live data for this train" });
-    expect(stuckSigns(ice124("16:59"), at("14:00"), fresh())).toEqual({ status: "not-checked", reason: "The train is not under way" });
-    expect(stuckSigns(ice124("16:59"), at("20:00"), fresh())).toEqual({ status: "not-checked", reason: "The train is not under way" });
+    expect(timeLoss(ice124("16:59", { realTime: false }), at("16:56"), fresh())).toEqual({ status: "not-checked", reason: "No live data for this train" });
+    expect(timeLoss(ice124("16:59"), at("14:00"), fresh())).toEqual({ status: "not-checked", reason: "The train is not under way" });
+    expect(timeLoss(ice124("16:59"), at("20:00"), fresh())).toEqual({ status: "not-checked", reason: "The train is not under way" });
   });
 });
 
-describe("stuckSigns: several looks", () => {
-  it("says a train looks stuck when its arrival keeps slipping", () => {
+describe("timeLoss: several looks", () => {
+  it("says how far the arrival slipped since an earlier look", () => {
     const memory = fresh();
-    expect(stuckSigns(ice124("16:37"), at("16:20"), memory).status).toBe("no-sign");
-    expect(stuckSigns(ice124("16:39"), at("16:25"), memory).status).toBe("no-sign");
-    expect(stuckSigns(ice124("16:44"), at("16:30"), memory)).toMatchObject({
-      status: "looks-stuck", slipped: { from: day("16:37"), to: day("16:44"), minutes: 7, inMinutes: 10 },
+    expect(timeLoss(ice124("16:37"), at("16:20"), memory).status).toBe("no-sign");
+    expect(timeLoss(ice124("16:39"), at("16:25"), memory).status).toBe("no-sign");
+    expect(timeLoss(ice124("16:44"), at("16:30"), memory)).toMatchObject({
+      status: "losing-time", slipped: { from: day("16:37"), to: day("16:44"), minutes: 7, inMinutes: 10 },
     });
   });
 
@@ -97,45 +97,45 @@ describe("stuckSigns: several looks", () => {
       }),
     });
     const memory = fresh();
-    stuckSigns(s3(0, 2), at("17:15"), memory);
-    expect(stuckSigns(s3(8, 3), at("17:24"), memory)).toMatchObject({ status: "looks-stuck", nextStop: "D", slipped: { minutes: 8 } });
+    timeLoss(s3(0, 2), at("17:15"), memory);
+    expect(timeLoss(s3(8, 3), at("17:24"), memory)).toMatchObject({ status: "losing-time", nextStop: "D", slipped: { minutes: 8 } });
   });
 
   it("drops the warning once the arrival holds still again", () => {
     const memory = fresh();
-    stuckSigns(ice124("16:30"), at("16:00"), memory);
-    expect(stuckSigns(ice124("16:39"), at("16:10"), memory).status).toBe("looks-stuck");
-    expect(stuckSigns(ice124("16:39"), at("16:20"), memory).status).toBe("no-sign");
+    timeLoss(ice124("16:30"), at("16:00"), memory);
+    expect(timeLoss(ice124("16:39"), at("16:10"), memory).slipped).toBeDefined();
+    expect(timeLoss(ice124("16:39"), at("16:20"), memory).status).toBe("no-sign");
   });
 
   it("does not mind a slow drift", () => {
     const memory = fresh();
-    stuckSigns(ice124("16:32"), at("15:55"), memory);
-    expect(stuckSigns(ice124("16:38"), at("16:20"), memory)).toEqual({ status: "no-sign" });
+    timeLoss(ice124("16:32"), at("15:55"), memory);
+    expect(timeLoss(ice124("16:38"), at("16:20"), memory)).toEqual({ status: "no-sign" });
   });
 });
 
-describe("describeStuck", () => {
-  it("says where a stuck train is, how its arrival slipped, and what that means", () => {
+describe("describeTimeLoss", () => {
+  it("gives the facts and the tested chance, and never says the train is stuck", () => {
     const memory = fresh();
-    stuckSigns(ice124("16:59"), at("16:45"), memory);
-    expect(describeStuck(stuckSigns(ice124("17:13"), at("17:00"), memory))).toEqual([
-      "⚠ Looks stuck or crawling between Duisburg Hbf and Arnhem Centraal:",
+    timeLoss(ice124("16:59"), at("16:45"), memory);
+    expect(describeTimeLoss(timeLoss(ice124("17:13"), at("17:00"), memory))).toEqual([
+      "⚠ Losing time between Duisburg Hbf and Arnhem Centraal:",
       " • Its arrival at Arnhem Centraal slipped from 16:59 to 17:13 in the last 15 min",
       " • Left Duisburg Hbf 68 min ago; the timetable gives 44 min to Arnhem Centraal",
-      " • Don't rely on the official times until they stop moving",
+      " • About 1 in 5 such trains lose 3+ more min within 10 min: check again before you rely on these times",
     ]);
   });
 
-  it("says that one look cannot tell whether a train that lost time stands still", () => {
-    expect(describeStuck(stuckSigns(ice124("16:59"), at("16:56"), fresh()))).toEqual([
+  it("says the same after one look", () => {
+    expect(describeTimeLoss(timeLoss(ice124("16:59"), at("16:56"), fresh()))).toEqual([
       "⚠ Losing time between Duisburg Hbf and Arnhem Centraal:",
       " • Left Duisburg Hbf 64 min ago; the timetable gives 44 min to Arnhem Centraal",
-      " • One look can't tell if it's standing still: ask again in 5 minutes",
+      " • About 1 in 5 such trains lose 3+ more min within 10 min: check again before you rely on these times",
     ]);
   });
 
   it("says nothing without a sign", () => {
-    expect(describeStuck({ status: "no-sign" })).toEqual([]);
+    expect(describeTimeLoss({ status: "no-sign" })).toEqual([]);
   });
 });

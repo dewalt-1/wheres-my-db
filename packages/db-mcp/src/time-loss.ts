@@ -1,14 +1,19 @@
-// Is the user's train standing still right now? No source says so outright.
-// What gives it away is its expected time: while a train stands, every new
-// estimate is later than the last one. That takes two looks a few minutes
-// apart, so the server remembers what earlier looks said. One look alone can
-// only show that the train has lost time on this stretch.
+// Is the user's train losing time right now? One look shows whether it takes
+// longer than planned on this stretch. The server also remembers what earlier
+// looks expected, to show how far its time has slipped since.
+//
+// Don't turn this into "your train is stuck". Tested on a weekday morning
+// (30 Dec 2026, 7:16 to 8:16, 6,249 trains, looks 5 minutes apart): of the
+// trains whose time had slipped 5+ minutes, half reached their next stop
+// within 5 minutes, and stricter limits did no better. What did hold up: 21%
+// of them (23% of those losing time on their stretch) were 3+ minutes later
+// again within 10 minutes, against 11% of other late trains.
 
 import { LRUCache } from "lru-cache";
 import { lastPassedIndex } from "./line-ahead.js";
-import type { Stopover, StuckSigns, TrainStatus } from "./types.js";
+import type { Stopover, TimeLoss, TrainStatus } from "./types.js";
 
-/** Looks "stuck": this much later than at an earlier look, at half a minute per minute or faster. */
+/** Slipping: this much later than at an earlier look, at half a minute per minute or faster. */
 const SLIP_MINUTES = 5;
 const SLIP_RATE = 0.5;
 /** Looks closer together than this mostly show the source catching up. */
@@ -16,7 +21,7 @@ const MIN_GAP_MINUTES = 4;
 /** Older looks say nothing about now. */
 const MAX_GAP_MINUTES = 60;
 
-/** "Losing time": this much longer than planned on one stretch or at one platform. */
+/** Overdue: this much longer than planned on one stretch or at one platform. */
 const OVERDUE_MINUTES = 5;
 /** Or expected to lose this much there: the same limit as `losingTime` in the area list. */
 const LOSING_MINUTES = 10;
@@ -45,7 +50,7 @@ export class EstimateMemory {
 }
 
 /** How far the time at one stop moved since earlier looks, if it is still moving. */
-function slipOf(looks: Look[], stop: number, event: keyof Times, expected: string, now: number): StuckSigns["slipped"] {
+function slipOf(looks: Look[], stop: number, event: keyof Times, expected: string, now: number): TimeLoss["slipped"] {
   const slips = looks
     .map((l) => ({ at: l.at, from: l.stops[stop]?.[event] ?? "", gap: (now - l.at) / MINUTE }))
     .map((l) => ({ ...l, minutes: Math.round((ms(expected) - ms(l.from)) / MINUTE) }))
@@ -59,7 +64,7 @@ function slipOf(looks: Look[], stop: number, event: keyof Times, expected: strin
   return first && { from: first.from, to: expected, minutes: first.minutes, inMinutes: Math.round(first.gap) };
 }
 
-export function stuckSigns(status: TrainStatus, now: number, memory: EstimateMemory): StuckSigns {
+export function timeLoss(status: TrainStatus, now: number, memory: EstimateMemory): TimeLoss {
   if (!status.realTime) return { status: "not-checked", reason: "No live data for this train" };
   const looks = memory.add(status, now);
   const stops = status.stopovers;
@@ -90,7 +95,7 @@ export function stuckSigns(status: TrainStatus, now: number, memory: EstimateMem
   const slipped = slipOf(looks, next, event, expected, now);
   if (!overdue && !losing && !slipped) return { status: "no-sign" };
   return {
-    status: slipped ? "looks-stuck" : "losing-time",
+    status: "losing-time",
     where: standing ? `at ${to.stationName}` : `between ${from.stationName} and ${to.stationName}`,
     lastStop: from.stationName,
     nextStop: to.stationName,
@@ -102,11 +107,10 @@ export function stuckSigns(status: TrainStatus, now: number, memory: EstimateMem
 }
 
 /** Lines for the text diagram. */
-export function describeStuck(s: StuckSigns): string[] {
-  if (s.status !== "looks-stuck" && s.status !== "losing-time") return [];
-  const stuck = s.status === "looks-stuck";
+export function describeTimeLoss(s: TimeLoss): string[] {
+  if (s.status !== "losing-time") return [];
   const time = (iso: string) => clock.format(Date.parse(iso));
-  const out = [`⚠ ${stuck ? "Looks stuck or crawling" : "Losing time"} ${s.where}:`];
+  const out = [`⚠ Losing time ${s.where}:`];
   if (s.slipped) {
     out.push(` • Its ${s.standing ? "departure from" : "arrival at"} ${s.nextStop} slipped from ${time(s.slipped.from)} to ${time(s.slipped.to)} in the last ${s.slipped.inMinutes} min`);
   }
@@ -119,6 +123,6 @@ export function describeStuck(s: StuckSigns): string[] {
   } else if (s.losingMinutes !== undefined) {
     out.push(` • Expected to lose ${s.losingMinutes} min here`);
   }
-  out.push(stuck ? " • Don't rely on the official times until they stop moving" : " • One look can't tell if it's standing still: ask again in 5 minutes");
+  out.push(" • About 1 in 5 such trains lose 3+ more min within 10 min: check again before you rely on these times");
   return out;
 }

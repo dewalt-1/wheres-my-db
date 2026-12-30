@@ -199,14 +199,11 @@ export interface LineAhead {
 }
 
 /**
- * Signs that the user's train is standing still or crawling right now.
- * status "looks-stuck": its expected time keeps moving later from look to
- * look. An inference, never a confirmed standstill.
- * status "losing-time": it lost time on this stretch, but one look can't tell
- * whether it still stands; look again a few minutes later.
+ * Signs that the user's train is losing time right now: on the stretch it is
+ * on, or since an earlier look. Never proof that it stands still.
  */
-export interface StuckSigns {
-  status: "looks-stuck" | "losing-time" | "no-sign" | "not-checked";
+export interface TimeLoss {
+  status: "losing-time" | "no-sign" | "not-checked";
   reason?: string;
   /** "between Duisburg Hbf and Arnhem Centraal" or "at Köln Hbf" */
   where?: string;

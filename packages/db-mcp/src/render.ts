@@ -5,7 +5,7 @@
 import { describeLineAhead } from "./line-ahead.js";
 import { routeChanges } from "./route-changes.js";
 import { describeSources } from "./second-source.js";
-import { describeStuck } from "./stuck.js";
+import { describeTimeLoss } from "./time-loss.js";
 import type {
   Culprit,
   JourneyOption,
@@ -14,7 +14,7 @@ import type {
   OnTimeOdds,
   RouteCountries,
   SourcesDisagree,
-  StuckSigns,
+  TimeLoss,
   TrainInArea,
   TrainNotices,
   TrainStatus,
@@ -143,7 +143,7 @@ export function renderJourneys(options: JourneyOption[]): string {
 
 /** What the checks found, drawn around the route. */
 export interface StripExtras {
-  stuck?: StuckSigns;
+  timeLoss?: TimeLoss;
   sourcesDisagree?: SourcesDisagree;
   change?: NextTrainChange;
   notices?: TrainNotices;
@@ -161,7 +161,7 @@ export function renderTrainStrip(
   status: TrainStatus,
   now: number = Date.now(),
   boardingStopIndex?: number,
-  { stuck, sourcesDisagree, change, notices, lineAhead, countries, culprit, odds }: StripExtras = {},
+  { timeLoss, sourcesDisagree, change, notices, lineAhead, countries, culprit, odds }: StripExtras = {},
 ): string {
   const lines: string[] = [];
   const liveNote = status.realTime ? "live" : "timetable only, no live data";
@@ -176,7 +176,7 @@ export function renderTrainStrip(
   if (skipped.length > 0) {
     lines.push(`✕ Skips ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? ` and ${skipped.length - 4} more` : ""}`);
   }
-  if (stuck) lines.push(...describeStuck(stuck));
+  if (timeLoss) lines.push(...describeTimeLoss(timeLoss));
   if (sourcesDisagree) lines.push(describeSources(sourcesDisagree));
   if (change) lines.push(changeLine(change));
 
@@ -235,9 +235,9 @@ export function renderLateTrains(
   trains: TrainInArea[],
   summary: { trainsChecked: number; leftOut?: string[] },
 ): string {
-  const stuck = trains.filter((t) => t.losingTime).length;
+  const losing = trains.filter((t) => t.losingTime).length;
   const lines = [
-    `${trains.length} of ${summary.trainsChecked} trains late, ${stuck} losing time`,
+    `${trains.length} of ${summary.trainsChecked} trains late, ${losing} losing time`,
   ];
   if (summary.leftOut) lines.push("Trams and U-Bahn are left out: too many in this area. A smaller radius shows them.");
   if (trains.length === 0) return lines.join("\n");

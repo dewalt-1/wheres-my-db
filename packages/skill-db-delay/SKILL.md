@@ -85,13 +85,14 @@ Line numbers like "RB 10", "RE 5", "S 1" are reused across regions and operators
 - `endsEarlyAt`: "It ends at Dortmund Hbf today, not Hamburg-Altona." If the user is going further, offer the onward journey from there.
 - `startsAt`, `skippedStops`: mention them when they touch the user's trip.
 
-### Signal 0a: is it standing still right now?
+### Signal 0a: is it losing time right now?
 
-No source says "this train is stuck". What shows it is the expected arrival getting later with every update. The server remembers earlier looks at the same `tripId` while it runs, and `get_train_status` returns `stuck`:
+`get_train_status` returns `timeLoss`:
 
-- `looks-stuck`: the expected time slipped between looks and is still slipping. Open with it: "Your train looks stuck between Duisburg and Arnhem: its arrival slipped from 16:59 to 17:13 in the last 15 minutes." Treat the official arrival as the earliest possible one, not as the prediction. Don't guess when it will move.
-- `losing-time`: one look shows that the train lost time on this stretch, not whether it still stands. Say so. Then offer to check again in about 5 minutes, or do it yourself if you can run a task later: call `get_train_status` with the same `tripId`, and the two looks are compared.
+- `losing-time`: the train takes clearly longer than planned on this stretch, or its expected time slipped since your last look at the same `tripId` (`slipped`). Open with the facts: "Your train is losing time between Duisburg and Arnhem: its arrival slipped from 16:59 to 17:13 in the last 15 minutes." Add that about 1 in 5 such trains lose 3 or more extra minutes within 10 minutes. Then offer to check again in about 5 minutes, or do it yourself if you can run a task later.
 - `no-sign`: say nothing about it. It doesn't prove the train is moving.
+
+Don't call the train stuck because of this: no source shows it, and half of the trains that slipped reach their next stop within 5 minutes. Don't guess when it will move.
 
 If someone on board says the train is standing still, believe them over the data.
 
@@ -176,7 +177,7 @@ If an entry in `get_late_trains` says `feedsDisagree`, two data sources report t
 
 `get_late_trains` counts every late train (`lateCount`, `lateByMode`) but lists only the worst 20 in `lateTrains`; use the counts when you say how many are late.
 
-When one train is badly delayed, `get_late_trains` around its current area shows whether it is alone or part of a wider problem. Many late trains on one corridor suggests a line disruption and makes recovery unlikely. `losingTime: true` means a train is losing 10+ minutes between two stops. Say "losing time", not "stuck": it may be moving again already. To find out about one train, call `get_train_status` twice, about 5 minutes apart.
+When one train is badly delayed, `get_late_trains` around its current area shows whether it is alone or part of a wider problem. Many late trains on one corridor suggests a line disruption and makes recovery unlikely. `losingTime: true` means a train is losing 10+ minutes between two stops. Say "losing time", not "stuck": it may be moving again already. For one train, `get_train_status` says more.
 
 ### Signal 5: weather (DWD warnings)
 
@@ -234,7 +235,7 @@ When the user asks you to watch a train or a journey ("keep me posted", "tell me
 - The delay at their stop crosses 5, 10, 20, 30 or 60 minutes, in either direction.
 - The platform at their stop is different from the one you last reported.
 - A train or their stop is cancelled.
-- `stuck` turns to `looks-stuck`, or back to `no-sign` after that ("moving again").
+- `timeLoss` turns to `losing-time` with `slipped`: its expected time got 5 or more minutes later.
 - A transfer drops under 5 minutes, becomes impossible, or becomes comfortable again.
 - Live data disappears (`realTime` turns false) or a check fails twice in a row.
 

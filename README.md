@@ -78,7 +78,7 @@ Both are independently testable. Both ship in this repo.
 
 - **It looks at the trains ahead of yours.** Trains can't overtake between two stops. If a train ahead of yours is held or slow on a stretch yours still has to pass, the tool works out when it will clear and what that means for your arrival, so you get "Officially 5 min late at Köln Hbf; RE 5 ahead is held near Bonn, so expect about 15–20 min late" instead of just the official figure. It needs no account or key.
 - **It knows how likely your train is on time.** From 43 million stops of past DB data: how often this very train is on time at your stop, and, once it is late, how often trains like it caught up. "About 70%, from 83 runs of this train", or "15 min late now: under 10% to be back on time within the hour". For trams and U-Bahn there is no such archive, so there it says how the line is running right now.
-- **You are warned when your train looks stuck.** While a train stands still, its expected arrival gets later with every update, but no source says "stuck". The server remembers the times from your earlier questions and compares them: "Its arrival at Arnhem slipped from 16:59 to 17:13 in the last 15 min". This needs two looks a few minutes apart. After one look you are only told that the train is losing time. The live map compares the times by itself every minute.
+- **You are warned when your train is losing time.** You see how long it has been on this stretch and how long the timetable gives. The server also remembers the times from your earlier questions and compares them: "Its arrival at Arnhem slipped from 16:59 to 17:13 in the last 15 min". The live map compares them by itself every minute. The warning doesn't say "stuck", because the data can't show that: we checked it on about 6,000 trains on one morning (30 December 2026), and half of the trains that slipped reached their next stop within 5 minutes. About 1 in 5 lost 3 or more extra minutes within 10 minutes, twice as many as among other late trains.
 - **You see both figures when two sources disagree.** Trains that cross a border are often reported by two countries. If the two differ by 10 minutes or more at your stop, you get both and the range: "German +40 min, Dutch +63 min. Expect about 40–65 min late."
 - **You get the chance of making each change.** "7 min to change in Mannheim: about 45% you make it. If you miss it: ICE 915, 25 min later." The timetable calls that change fine; the past delays of both trains say otherwise. Once you are on the way, the chance is worked out from how late the trains are now.
 - **It looks for the train holding yours up.** When your train is 10+ minutes late, it checks the trains on the same stretch, which of them are really ahead of yours, and whether a fault is reported on one. It gives suspects with the evidence, says so when it can't tell, and doesn't blame trains queuing behind you.
@@ -284,7 +284,7 @@ packages/
 │   │   ├── db/              DB message codes and key handling
 │   │   ├── setup-db-api.ts  terminal commands to save, check and remove the DB key
 │   │   ├── line-ahead.ts    checks your train against the trains ahead of it
-│   │   ├── stuck.ts         does the train look stuck?
+│   │   ├── time-loss.ts     is the train losing time right now?
 │   │   ├── second-source.ts compares two sources' figures for one train
 │   │   ├── culprit.ts       looks for the train holding yours up
 │   │   ├── route-changes.ts cancelled stops, early ends, late starts

@@ -43,7 +43,7 @@ describe("pass-through tools", () => {
       lineAhead: { status: "not-checked", reason: "Area data unavailable" },
       countries: { status: "not-checked", reason: "Country lookup unavailable" },
       culprit: { status: "not-checked", reason: "Area data unavailable" },
-      stuck: { status: "not-checked", reason: "The train is not under way" },
+      timeLoss: { status: "not-checked", reason: "The train is not under way" },
     });
     expect(res.diagram).toContain("ICE 1 → Berlin");
     expect(res.mapUrl).toBe("https://dewalt-1.github.io/wheres-my-db/?trip=t");
@@ -220,7 +220,7 @@ describe("pass-through tools", () => {
     });
   });
 
-  describe("get_train_status: a train that stands still", () => {
+  describe("get_train_status: a train that loses time", () => {
     const T0 = Date.now();
     const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
     const s = (name: string, lat: number, due: number, late: number) => ({
@@ -248,12 +248,12 @@ describe("pass-through tools", () => {
 
     it("leads the diagram with the warning and the range between the two sources", async () => {
       const res = await build(async () => dutch).tool.handler(onBoard);
-      expect(res.data.stuck).toMatchObject({ status: "losing-time", where: "between Oberhausen Hbf and Arnhem Centraal", minutesOnStretch: 65, plannedMinutes: 40 });
+      expect(res.data.timeLoss).toMatchObject({ status: "losing-time", where: "between Oberhausen Hbf and Arnhem Centraal", minutesOnStretch: 65, plannedMinutes: 40 });
       expect(res.data.sourcesDisagree).toMatchObject({ atStation: "Amsterdam Centraal", delayMinutes: { low: 40, high: 65 } });
       expect(res.diagram?.split("\n").slice(1, 5)).toEqual([
         "⚠ Losing time between Oberhausen Hbf and Arnhem Centraal:",
         " • Left Oberhausen Hbf 65 min ago; the timetable gives 40 min to Arnhem Centraal",
-        " • One look can't tell if it's standing still: ask again in 5 minutes",
+        " • About 1 in 5 such trains lose 3+ more min within 10 min: check again before you rely on these times",
         "Sources disagree at Amsterdam Centraal: German +40 min, Dutch +63 min. Expect about 40–65 min late.",
       ]);
     });
@@ -262,7 +262,7 @@ describe("pass-through tools", () => {
       const res = await build(async () => { throw new ProviderError("gone", "transitous", "not_found"); }).tool.handler(onBoard);
       expect(res.data.sourcesDisagree).toBeUndefined();
       expect(res.data.lineAhead.status).toBe("clear");
-      expect(res.data.stuck.status).toBe("losing-time");
+      expect(res.data.timeLoss.status).toBe("losing-time");
     });
 
     it("remembers earlier looks at the same train", async () => {
@@ -271,9 +271,9 @@ describe("pass-through tools", () => {
         const early = { ...german, stopovers: [german.stopovers[0], s("Arnhem Centraal", 51.98, -33, 10), german.stopovers[2]] };
         const getTrainStatus = vi.fn().mockResolvedValueOnce(early).mockResolvedValue(german);
         const tool = makeGetTrainStatusTool({ getTrainStatus });
-        expect((await tool.handler({ tripId: german.tripId })).data.stuck.status).toBe("no-sign");
+        expect((await tool.handler({ tripId: german.tripId })).data.timeLoss.status).toBe("no-sign");
         vi.setSystemTime(T0);
-        expect((await tool.handler({ tripId: german.tripId })).data.stuck.slipped).toMatchObject({ from: at(-23), to: at(7), minutes: 30 });
+        expect((await tool.handler({ tripId: german.tripId })).data.timeLoss.slipped).toMatchObject({ from: at(-23), to: at(7), minutes: 30 });
       } finally {
         vi.useRealTimers();
       }

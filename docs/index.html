@@ -30,7 +30,7 @@
   .headline { font-size: 19px; font-weight: 700; line-height: 1.25; margin: 4px 0 2px; }
   .headline.late { color: var(--late); } .headline.very { color: var(--very-late); } .headline.ok { color: var(--ok); }
   .meta { color: var(--muted); font-size: 13px; }
-  .stuck { color: var(--very-late); font-size: 14px; font-weight: 600; margin: 4px 0; }
+  .slipped { color: var(--very-late); font-size: 14px; font-weight: 600; margin: 4px 0; }
   .row { display: flex; gap: 6px; margin-bottom: 8px; position: relative; }
   input[type=search] {
     flex: 1; min-width: 0; padding: 7px 10px; font: inherit; color: var(--ink);
@@ -242,8 +242,8 @@ function stopTable(rows, mine) {
   }).join("")}</table>`;
 }
 
-// While a train stands still, every refresh expects it later than the last one.
-// Same rule as the server's (packages/db-mcp/src/stuck.ts): 5+ minutes later
+// Has its time slipped since an earlier refresh?
+// Same rule as the server's (packages/db-mcp/src/time-loss.ts): 5+ minutes later
 // than at an earlier refresh, at half a minute per minute, and still moving.
 const looks = { trip: "", list: [] };
 function slipAt(tripId, rows, stop, now) {
@@ -301,7 +301,7 @@ async function showTrain(mapReady, tripId, refit) {
   if (onBoard) facts.unshift(`Already left ${rows[mine].name}`);
   summary.innerHTML = `<div class="title">${esc(name)} → ${esc(to)}</div>
     <div class="headline ${leg.cancelled || focus.cancelled ? "very" : delayClass(focus.delay)}">${leg.cancelled ? "This run is cancelled" : esc(headline)}</div>
-    ${slip ? `<div class="stuck">Looks stuck: its arrival at ${esc(rows[ahead].name)} slipped ${slip.min} min in the last ${Math.round(slip.gap)} min</div>` : ""}
+    ${slip ? `<div class="slipped">Losing time: its arrival at ${esc(rows[ahead].name)} slipped ${slip.min} min in the last ${Math.round(slip.gap)} min</div>` : ""}
     <div class="meta">${facts.map(esc).join(" · ")}</div>
     <div class="meta">Updated ${hhmm(now)}</div>
     <div class="actions"><button id="toggle" aria-expanded="${stopsEl.classList.contains("open")}">All stops</button></div>`;
