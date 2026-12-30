@@ -15,6 +15,8 @@ export const MIN_DELAY_TO_EXPLAIN = 10;
 const OWN_FAULT = new Set([36, 61, 63]);
 /** DB reasons that blame a different train. */
 const OTHER_TRAIN = new Set([43, 45, 46, 55].map((c) => CODE_TEXT[c]));
+/** Words for something that can hold up the trains behind: a slow or closed line, or broken trains on it. */
+const HOLDS_UP_TRAINS = /delay|blocked|closed|closure|repair|fault|defect|breakdown|broken|verspät|gesperrt|sperrung|reparatur|störung|defekt/i;
 const MIN_ORDER_GAP_MINUTES = 10;
 const NEAR_LINE_KM = 0.5;
 const SAME_STOP_KM = 0.8;
@@ -151,11 +153,12 @@ export function findCulprit(input: {
     }
   }
 
-  // What DB says is wrong around here, without long-running building sites.
+  // What DB says is wrong around here. The notices belong to other trains, so
+  // building sites and matters of their own (a platform, no Wi-Fi) stay out.
   const notices = new Map<string, { text: string; stations: string[] }>();
   for (const { station, trains } of input.boards) {
     for (const d of trains.filter((t) => lines.has(lineOf(t.name))).flatMap((t) => t.disruptions)) {
-      if (d.cause === "CONSTRUCTION") continue;
+      if (d.cause === "CONSTRUCTION" || (d.cause === "UNKNOWN_CAUSE" && !HOLDS_UP_TRAINS.test(d.text))) continue;
       const entry = notices.get(d.id) ?? { text: d.text, stations: [] };
       if (!entry.stations.includes(station)) entry.stations.push(station);
       notices.set(d.id, entry);

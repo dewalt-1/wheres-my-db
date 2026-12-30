@@ -92,6 +92,12 @@ export function parseOpenBoard(raw: RawBoard): BoardTrain[] {
   });
 }
 
+/** Is the notice about something that only starts after the day of the trip? */
+function startsLater(text: string, scheduled: string): boolean {
+  const days = [...text.matchAll(/\b(\d{1,2})\.(\d{1,2})\.(20)?(\d{2})\b/g)].map(([, d, m, , y]) => `20${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
+  return days.length > 0 && days.every((day) => day > scheduled.slice(0, 10));
+}
+
 /** What DB says about one train: delay reasons, quality, then disruptions. */
 export function noticesOf(train: BoardTrain): Notice[] {
   const coded = (kind: "delay-reason" | "quality", list: number[]): Notice[] =>
@@ -99,7 +105,7 @@ export function noticesOf(train: BoardTrain): Notice[] {
   return [
     ...coded("delay-reason", train.causes),
     ...coded("quality", train.quality),
-    ...train.disruptions.map((d): Notice => ({ kind: "disruption", text: d.text })),
+    ...train.disruptions.filter((d) => !startsLater(d.text, train.scheduled)).map((d): Notice => ({ kind: "disruption", text: d.text })),
   ];
 }
 

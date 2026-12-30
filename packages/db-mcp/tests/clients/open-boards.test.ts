@@ -40,6 +40,16 @@ describe("OpenBoards", () => {
     expect(s11).toMatchObject({ cancelled: true, causes: [] });
   });
 
+  it("leaves out notices about works that start after the day of the trip", () => {
+    const train = (text: string) => ({ ...parseOpenBoard(board)[1], disruptions: [{ id: "d", cause: "CONSTRUCTION", text }] });
+    const shown = (text: string) => noticesOf(train(text)).length === 1;
+    expect(shown("Prior notice of construction work: train cancellations from 01.03.2027 to 10.12.2027.")).toBe(false);
+    expect(shown("Partial cancellations from 24.11.26 to 09.01.27.")).toBe(false);
+    expect(shown("Partial cancellations from 23.11.26 to 09.01.27.")).toBe(true);
+    expect(shown("From 13.10.2026 to 09.07.2027, and also from 18.12.2026 to 16.02.2027.")).toBe(true);
+    expect(shown("Construction until March 2027.")).toBe(true);
+  });
+
   it("finds a late train by looking around both its scheduled and expected time", async () => {
     let body: { stopPlaceOrStation?: unknown; timeWindow?: { timeStart: string; timeEnd: string } } = {};
     mswServer.use(http.post(URL_, async ({ request }) => { body = (await request.json()) as typeof body; return HttpResponse.json(board); }));
