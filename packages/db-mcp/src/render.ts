@@ -8,7 +8,9 @@ import { describeSources } from "./second-source.js";
 import { describeStuck } from "./stuck.js";
 import type {
   Culprit,
+  JourneyOption,
   LineAhead,
+  NextTrainChange,
   OnTimeOdds,
   RouteCountries,
   SourcesDisagree,
@@ -97,10 +99,53 @@ function culpritLines(c: Culprit): string[] {
   return out;
 }
 
+function changeLine(c: NextTrainChange): string {
+  const what = `Your change${c.atStation ? ` at ${c.atStation}` : ""} to ${c.nextTrain}`;
+  if (c.minutesNow === undefined) return `${what}: ${c.reason ?? "unknown"}.`;
+  const gap = c.minutesNow >= 0 ? `${c.minutesNow} min as it looks now` : `it leaves ${-c.minutesNow} min before you arrive, as it looks now`;
+  return `${what}: ${gap} (${c.plannedMinutes} planned)${c.chancePercent === undefined ? "" : `, ${chance(c.chancePercent)} you make it`}.`;
+}
+
+/** Journey options, each as a vertical line: ● start, ◇ change, ○ arrival. */
+export function renderJourneys(options: JourneyOption[]): string {
+  const row = (marker: string, name: string, rest: string) => ` ${marker}  ${fit(name, NAME_WIDTH)} ${rest}`.trimEnd();
+  const late = (live: boolean, minutes: number) => (live && minutes >= 1 ? `  +${minutes} min` : "");
+  return options
+    .map((option, n) => {
+      const rides = option.legs.filter((l) => l.tripId !== undefined);
+      if (rides.length === 0) return `${n + 1}) on foot`;
+      const first = rides[0];
+      const end = rides[rides.length - 1];
+      const changes = rides.length - 1;
+      const count = changes === 0 ? "direct" : `${changes} change${changes > 1 ? "s" : ""}`;
+      const lines = [`${n + 1}) ${hhmm(first.scheduledDeparture)} → ${hhmm(end.scheduledArrival)}, ${count}`];
+      rides.forEach((ride, i) => {
+        if (i === 0) {
+          lines.push(row("●", ride.from.name, `${hhmm(ride.scheduledDeparture)}${late(ride.realTime, ride.departureDelayMinutes)}`));
+        } else {
+          const before = rides[i - 1];
+          const change = option.changes?.[i - 1];
+          const odds = change?.chancePercent === undefined ? "" : `: ${chance(change.chancePercent)} you make it`;
+          lines.push(row("◇", before.to.name, `${hhmm(before.predictedArrival)} → ${hhmm(ride.predictedDeparture)}, ${change?.minutes ?? "?"} min to change${odds}`));
+          if (change?.ifMissed) {
+            const { trains, laterMinutes } = change.ifMissed;
+            lines.push(` │  if you miss it: ${trains.join(" + ")}, ${laterMinutes >= 1 ? `${laterMinutes} min later` : "no later"} at ${end.to.name}`);
+          }
+        }
+        const usual = ride.usual ? ` (usually within 5 min: ${chance(ride.usual.onTimePercent)})` : "";
+        lines.push(` │  ${ride.trainName}${ride.cancelled ? " ✕ cancelled" : usual}`);
+      });
+      lines.push(row("○", end.to.name, `${hhmm(end.scheduledArrival)}${late(end.realTime, end.arrivalDelayMinutes)}`));
+      return lines.join("\n");
+    })
+    .join("\n\n");
+}
+
 /** What the checks found, drawn around the route. */
 export interface StripExtras {
   stuck?: StuckSigns;
   sourcesDisagree?: SourcesDisagree;
+  change?: NextTrainChange;
   notices?: TrainNotices;
   lineAhead?: LineAhead;
   countries?: RouteCountries;
@@ -116,7 +161,7 @@ export function renderTrainStrip(
   status: TrainStatus,
   now: number = Date.now(),
   boardingStopIndex?: number,
-  { stuck, sourcesDisagree, notices, lineAhead, countries, culprit, odds }: StripExtras = {},
+  { stuck, sourcesDisagree, change, notices, lineAhead, countries, culprit, odds }: StripExtras = {},
 ): string {
   const lines: string[] = [];
   const liveNote = status.realTime ? "live" : "timetable only, no live data";
@@ -133,6 +178,7 @@ export function renderTrainStrip(
   }
   if (stuck) lines.push(...describeStuck(stuck));
   if (sourcesDisagree) lines.push(describeSources(sourcesDisagree));
+  if (change) lines.push(changeLine(change));
 
   const passed = status.stopovers.map((stop) => {
     const leftAt = stop.predictedDeparture ?? stop.predictedArrival;

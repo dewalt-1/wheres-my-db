@@ -28,7 +28,7 @@ The goal is a more useful answer than the departure board gives: read the delay 
 | `get_departures(stationId, time?, limit?)` | Live departure board of a station. |
 | `find_train(name, stationId, time?)` | A named train or line on that station's board → `tripId`. |
 | `get_train_status(tripId)` | Every stop of one run with arrival/departure delay and platform. |
-| `plan_journey(fromStationId, toStationId, time?)` | Route options with live delays and flagged risky transfers. |
+| `plan_journey(fromStationId, toStationId, time?)` | Route options with live delays, the chance of making each change, and plan B. |
 | `get_late_trains(lat, lon, radiusKm?, minDelayMinutes?)` | Late trains around a point, and which are losing time right now. |
 | `get_weather_risk(lat, lon, atTime?)` | Official DWD weather warnings for that location. |
 
@@ -49,9 +49,10 @@ User describes a route ("Hannover → Berlin around 14:30")
     → resolve_station for both ends → plan_journey
 
 User worries about a transfer ("will I make my connection in Frankfurt?")
-    → get_train_status for the incoming train: predicted arrival at the transfer station
-    → find_train / get_departures at the transfer station: predicted departure of the next train
-    → compare the two live times
+    → find_train for both trains (the next one at the transfer station) → two tripIds
+    → get_train_status for the incoming train, with exitLat/exitLon of the transfer
+      station and nextTripId of the next train → `change` has the live gap and the chance
+    → if the chance is low: plan_journey from the transfer station for the next way on
 
 User asks about an area ("what's late around Köln?")
     → resolve_station → get_late_trains(lat, lon)
@@ -72,7 +73,7 @@ Line numbers like "RB 10", "RE 5", "S 1" are reused across regions and operators
 
 ## Every answer shows the diagram
 
-`get_train_status` and `get_late_trains` return a text diagram (● passed stop, ○ stop ahead, ▼ or ▶ where the train is, lines and arrows between stops). Put it in your reply every time, unchanged, inside a code block, right after your verdict and reasons. It is part of the answer, not debug output: never drop it to keep a reply short, and never redraw or summarise it.
+`get_train_status`, `plan_journey` and `get_late_trains` return a text diagram (● passed stop, ○ stop ahead, ▼ or ▶ where the train is, lines and arrows between stops). Put it in your reply every time, unchanged, inside a code block, right after your verdict and reasons. It is part of the answer, not debug output: never drop it to keep a reply short, and never redraw or summarise it.
 
 ## Combining signals into a prediction
 
@@ -138,11 +139,18 @@ When the user's train is 10+ minutes late, `get_train_status` also returns `culp
 
 `countries.abroad` lists the stops ahead that are outside Germany. German sources carry no disruption notices there: say so and, if you can search the web, check that country's rail operator. Always use the German data first for German stops.
 
-### Signal 2: the transfer window
+### Signal 2: will they make the change?
 
-Compare the predicted arrival of the incoming train with the predicted departure of the connecting one, both from live data. `plan_journey` does this for you and lists `riskyTransfers` (under 5 minutes between trains). Allow extra time when the trains use different platforms or the option contains a walking leg.
+`plan_journey` gives `changes` for every option, and `get_train_status` gives `change` when you pass `nextTripId` and the station where the user changes. Both contain `chancePercent`: the chance to make it, worked out from how late both trains usually are there or, once they run, how late they are now.
 
-You cannot see whether a connecting train will be held for late passengers. Never promise that it will wait.
+- **Name the weakest change, even when the timetable looks fine.** "You have 7 minutes in Mannheim, but ICE 103 is often late there: about 45% you make it. If you miss it, ICE 915 gets you to München 25 min later."
+- 90% and up: call it safe. 70–85%: "you'll probably make it". Under 70%: warn, give plan B (`ifMissed`), and suggest an option with a safer change if there is one.
+- **Missing it may not matter.** With a later train 10 minutes behind, 45% is fine. With the last train of the evening, 85% is a risk worth mentioning. Say which it is.
+- Several changes: every one has to work, so three changes at 80% are worse than one at 60%.
+- `minutesNow` is negative when the next train is due to leave before theirs arrives. It can still work if the next train gets later too.
+- Without `chancePercent` (trams, buses, no table installed), compare the live times: under 5 minutes is risky (`riskyTransfers`).
+
+The chance counts 5 minutes for changing platforms, or the planner's walking time. Someone with heavy luggage, children or a wheelchair needs longer: say so if they mentioned it. DB sometimes holds a train for late passengers, but you can't see that. Never promise it.
 
 ### Signal 3: platform, cancellations, alerts
 

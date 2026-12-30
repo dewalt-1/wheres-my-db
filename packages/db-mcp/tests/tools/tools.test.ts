@@ -7,6 +7,7 @@ import { makePlanJourneyTool } from "../../src/tools/plan_journey.js";
 import { makeGetLateTrainsTool } from "../../src/tools/get_late_trains.js";
 import { makeGetWeatherRiskTool } from "../../src/tools/get_weather_risk.js";
 import { ProviderError } from "../../src/errors.js";
+import { loadPunctuality } from "../../src/punctuality.js";
 import type { JourneyLeg, TrainInArea } from "../../src/types.js";
 
 describe("pass-through tools", () => {
@@ -169,6 +170,53 @@ describe("pass-through tools", () => {
       const res = await tool.handler({ tripId: "yours", boardLat: 50.3, boardLon: 7 });
       expect(res.data.lineAhead).toEqual({ status: "not-checked", reason: "No live data for this train" });
       expect(getTrainsInArea).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("get_train_status: will I make my change?", () => {
+    const T0 = Date.now();
+    const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+    const s = (name: string, lat: number, due: number, late: number) => ({
+      stationName: name, stationId: name, lat, lon: 7, cancelled: false, alerts: [],
+      scheduledArrival: at(due), scheduledDeparture: at(due + 2), predictedArrival: at(due + late), predictedDeparture: at(due + 2 + late),
+      arrivalDelayMinutes: late, departureDelayMinutes: late,
+    });
+    const train = (tripId: string, name: string, stopovers: unknown[]) => ({
+      tripId, name, trainNumber: name.split(" ")[1], headsign: "X", mode: "HIGHSPEED_RAIL", realTime: true, cancelled: false, alerts: [], stopovers,
+    });
+    // On board, 20 min late, due in Mannheim in 10 minutes; the next train is planned 8 minutes after that.
+    const mine = train("a", "ICE 103", [s("Köln Hbf", 50.9, -80, 20), s("Mannheim, Hauptbahnhof", 49.5, 10, 20), s("Basel SBB", 47.5, 130, 18)]);
+    const next = (late: number) => train("b", "ICE 593", [s("Frankfurt (Main) Hbf", 50.1, -20, late), s("Mannheim, Hauptbahnhof", 49.5, 16, late), s("München Hbf", 48.1, 180, late)]);
+    const run = (late: number, extra = {}) =>
+      makeGetTrainStatusTool({ getTrainStatus: vi.fn(async (id: string) => (id === "a" ? mine : next(late))) } as never, undefined, loadPunctuality())
+        .handler({ tripId: "a", exitLat: 49.5, exitLon: 7, nextTripId: "b", ...extra });
+
+    it("gives the live gap and the chance, and shows them", async () => {
+      const missed = await run(0);
+      expect(missed.data.change).toMatchObject({ atStation: "Mannheim, Hauptbahnhof", nextTrain: "ICE 593", plannedMinutes: 8, minutesNow: -12 });
+      expect(missed.data.change!.chancePercent).toBeLessThan(20);
+      const held = await run(35);
+      expect(held.data.change).toMatchObject({ minutesNow: 23 });
+      expect(held.data.change!.chancePercent).toBeGreaterThan(70);
+      expect(held.diagram).toMatch(/Your change at Mannheim, Hauptbahnhof to ICE 593: 23 min as it looks now \(8 planned\), about \d+% you make it\./);
+    });
+
+    it("takes the right pass of a ring line, which stops at one station several times", async () => {
+      // Like Berlin's S42: one run goes round for hours.
+      const round = (start: number) => [s("Messe Nord", 52.51, start, 0), s("Westkreuz", 52.5, start + 2, 0), s("Südkreuz", 52.47, start + 15, 0)];
+      const s42 = { ...train("a", "S42", [...round(-50), ...round(10), ...round(70)]), mode: "SUBURBAN" };
+      const s41 = { ...train("b", "S41", [...round(-45), ...round(16), ...round(76)]), mode: "SUBURBAN" };
+      const tool = makeGetTrainStatusTool({ getTrainStatus: vi.fn(async (id: string) => (id === "a" ? s42 : s41)) } as never, undefined, loadPunctuality());
+      const res = await tool.handler({ tripId: "a", boardLat: 52.51, boardLon: 7, exitLat: 52.5, exitLon: 7, nextTripId: "b" });
+      expect(res.mapUrl).toContain("stop=3");
+      expect(res.data.change).toMatchObject({ atStation: "Westkreuz", plannedMinutes: 8 });
+    });
+
+    it("needs to know where the user gets off, and that the next train stops there", async () => {
+      const { schema } = makeGetTrainStatusTool({ getTrainStatus: vi.fn() });
+      expect(schema.safeParse({ tripId: "a", nextTripId: "b" }).error?.message).toContain("nextTripId needs exitLat and exitLon");
+      expect((await run(0, { exitLat: 10 })).data.change).toEqual({ nextTrain: "the next train", reason: "ICE 103 does not stop at the station given" });
+      expect((await run(0, { exitLat: 47.5 })).data.change).toEqual({ atStation: "Basel SBB", nextTrain: "ICE 593", reason: "ICE 593 does not stop there" });
     });
   });
 
@@ -375,6 +423,50 @@ function leg(over: Partial<JourneyLeg>): JourneyLeg {
 
 describe("plan_journey tool", () => {
   const walk = leg({ trainName: "WALK", mode: "WALK", tripId: undefined });
+
+  describe("chance of making each change", () => {
+    const place = (id: string, name: string) => ({ id, name, lat: 0, lon: 0 });
+    const koeln = place("k", "Köln Hbf"), mannheim = place("m", "Mannheim, Hauptbahnhof"), muenchen = place("mu", "München Hbf"), stuttgart = place("s", "Stuttgart Hbf");
+    const at = (hhmm: string) => `2027-01-12T${hhmm}:00+01:00`;
+    const ride = (name: string, from: typeof koeln, dep: string, to: typeof koeln, arr: string) =>
+      leg({
+        trainName: name, trainNumber: name.split(" ")[1], tripId: name, mode: "HIGHSPEED_RAIL", realTime: false, from, to,
+        scheduledDeparture: at(dep), predictedDeparture: at(dep), scheduledArrival: at(arr), predictedArrival: at(arr), departureDelayMinutes: 0, arrivalDelayMinutes: 0,
+      });
+    const change = leg({ trainName: "WALK", mode: "WALK", tripId: undefined, from: mannheim, to: mannheim, predictedDeparture: at("10:26"), predictedArrival: at("10:28") });
+    const journey = { legs: [ride("ICE 103", koeln, "08:55", mannheim, "10:26"), change, ride("ICE 593", mannheim, "10:33", muenchen, "13:15")], riskyTransfers: [] };
+    const later = { legs: [ride("ICE 595", mannheim, "11:33", stuttgart, "12:12"), ride("ICE 613", stuttgart, "12:20", muenchen, "14:15")], riskyTransfers: [] };
+    const plan = (fallback: () => Promise<unknown>) => vi.fn(async (from: string) => (from === "k" ? [structuredClone(journey)] : fallback()));
+    const run = (planJourney: ReturnType<typeof plan>) =>
+      makePlanJourneyTool({ planJourney } as never, loadPunctuality()).handler({ fromStationId: "k", toStationId: "mu", time: at("08:00") });
+
+    it("gives the chance, and what missing it would mean", async () => {
+      const planJourney = plan(async () => [later]);
+      const [option] = (await run(planJourney)).data;
+      expect(option.changes).toEqual([
+        { atStation: "Mannheim, Hauptbahnhof", minutes: 7, chancePercent: expect.any(Number), ifMissed: { trains: ["ICE 595", "ICE 613"], arrival: at("14:15"), laterMinutes: 60 } },
+      ]);
+      expect(option.changes![0].chancePercent! % 5).toBe(0);
+      expect(planJourney).toHaveBeenLastCalledWith("m", "mu", new Date(Date.parse(at("10:34"))).toISOString());
+    });
+
+    it("draws each option with its changes", async () => {
+      const { diagram } = await run(plan(async () => [later]));
+      const lines = diagram!.split("\n");
+      expect(lines[0]).toBe("1) 08:55 → 13:15, 1 change");
+      expect(lines[1]).toBe(" ●  Köln Hbf                       08:55");
+      expect(lines[2]).toMatch(/^ │  ICE 103 \(usually within 5 min: about \d+%\)$/);
+      expect(lines[3]).toMatch(/^ ◇  Mannheim, Hauptbahnhof         10:26 → 10:33, 7 min to change: about \d+% you make it$/);
+      expect(lines[4]).toBe(" │  if you miss it: ICE 595 + ICE 613, 60 min later at München Hbf");
+      expect(lines[6]).toBe(" ○  München Hbf                    13:15");
+    });
+
+    it("keeps the options when the search for a later train fails", async () => {
+      const [option] = (await run(plan(async () => { throw new ProviderError("too many requests", "transitous", "http"); }))).data;
+      expect(option.changes![0].chancePercent).toBeGreaterThan(0);
+      expect(option.changes![0].ifMissed).toBeUndefined();
+    });
+  });
 
   it("flags a transfer with under 5 minutes between trains, looking past the walking leg", async () => {
     const planJourney = vi.fn().mockResolvedValue([

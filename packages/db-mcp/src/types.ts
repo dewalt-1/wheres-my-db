@@ -102,6 +102,30 @@ export interface JourneyOption {
   legs: JourneyLeg[];
   /** Transfers flagged when the live gap between two trains is under the buffer. */
   riskyTransfers: Array<{ atStation: string; reason: string }>;
+  /** Every change between two trains, in order. */
+  changes?: JourneyChange[];
+}
+
+export interface JourneyChange {
+  atStation: string;
+  /** Between arriving and leaving, as it looks now. */
+  minutes: number;
+  /** Chance to make it, in steps of 5; absent for trams and buses. */
+  chancePercent?: number;
+  /** The best way on if this change fails. */
+  ifMissed?: { trains: string[]; arrival: string; laterMinutes: number };
+}
+
+/** The user's change from the train they asked about to the next one. */
+export interface NextTrainChange {
+  atStation?: string;
+  nextTrain: string;
+  plannedMinutes?: number;
+  /** As it looks now; negative when the next train leaves before yours arrives. */
+  minutesNow?: number;
+  chancePercent?: number;
+  /** Why there is no answer. */
+  reason?: string;
 }
 
 /** A train currently moving between two stops, for area/map queries. */

@@ -80,6 +80,7 @@ Both are independently testable. Both ship in this repo.
 - **It knows how likely your train is on time.** From 43 million stops of past DB data: how often this very train is on time at your stop, and, once it is late, how often trains like it caught up. "About 70%, from 83 runs of this train", or "15 min late now: under 10% to be back on time within the hour". For trams and U-Bahn there is no such archive, so there it says how the line is running right now.
 - **You are warned when your train looks stuck.** While a train stands still, its expected arrival gets later with every update, but no source says "stuck". The server remembers the times from your earlier questions and compares them: "Its arrival at Arnhem slipped from 16:59 to 17:13 in the last 15 min". This needs two looks a few minutes apart. After one look you are only told that the train is losing time. The live map compares the times by itself every minute.
 - **You see both figures when two sources disagree.** Trains that cross a border are often reported by two countries. If the two differ by 10 minutes or more at your stop, you get both and the range: "German +40 min, Dutch +63 min. Expect about 40–65 min late."
+- **You get the chance of making each change.** "7 min to change in Mannheim: about 45% you make it. If you miss it: ICE 915, 25 min later." The timetable calls that change fine; the past delays of both trains say otherwise. Once you are on the way, the chance is worked out from how late the trains are now.
 - **It looks for the train holding yours up.** When your train is 10+ minutes late, it checks the trains on the same stretch, which of them are really ahead of yours, and whether a fault is reported on one. It gives suspects with the evidence, says so when it can't tell, and doesn't blame trains queuing behind you.
 - **Live data for every kind of train.** Train data comes from [Transitous](https://transitous.org), an open, community-run service built on public timetable and realtime feeds. It covers long-distance, regional, S-Bahn, U-Bahn and tram, with the delay at every stop of a run.
 - **Late trains in an area.** One tool lists the trains currently running late around a point, with an estimated position, and marks those losing 10+ minutes between two stops.
@@ -207,6 +208,7 @@ The chances of being on time are worked out from [piebro/deutsche-bahn-data](htt
 
 - **What it covers:** 45,000 trains, September to November 2026: long-distance, regional and S-Bahn, at German stations.
 - **How good it is:** built from September and October and tested on November, it was right within a few points for long-distance and regional trains: of the times it said 75% for a long-distance train, 77% were on time. For S-Bahn trains already running late it can be about 10 points too hopeful in the middle of the range.
+- **Changes between trains:** the chance of making a change was compared with 34,000 real changes in November 2026. Of the changes it gave 45%, 47% worked; of those at 65%, 70%; of those at 93%, 96%. November is also one of the three months in the table, so expect slightly worse in other months. The chance assumes that the next train does not wait for you.
 - **What it can't know:** strikes, storms, building sites, or a new timetable. After the timetable change each December, trains are matched by number and station; a train it doesn't know gets the figures of its line there.
 - **Refreshing it:** download newer monthly files from the archive, then run `uv run --with duckdb packages/db-mcp/scripts/build-punctuality.py <folder>`.
 
@@ -297,6 +299,7 @@ packages/
 │   │   ├── route-changes.ts cancelled stops, early ends, late starts
 │   │   ├── punctuality.ts   reads the table of past punctuality
 │   │   ├── odds.ts          how likely the train is on time at a stop
+│   │   ├── connection.ts    how likely you make a change between two trains
 │   │   ├── render.ts        plain-text route and late-train diagrams
 │   │   ├── map-link.ts      links to the live map page
 │   │   ├── cache.ts         LRU
