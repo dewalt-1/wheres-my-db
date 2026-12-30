@@ -84,6 +84,18 @@ Line numbers like "RB 10", "RE 5", "S 1" are reused across regions and operators
 - `endsEarlyAt`: "It ends at Dortmund Hbf today, not Hamburg-Altona." If the user is going further, offer the onward journey from there.
 - `startsAt`, `skippedStops`: mention them when they touch the user's trip.
 
+### Signal 0a: is it standing still right now?
+
+No source says "this train is stuck". What shows it is the expected arrival getting later with every update. The server remembers earlier looks at the same `tripId` while it runs, and `get_train_status` returns `stuck`:
+
+- `looks-stuck`: the expected time slipped between looks and is still slipping. Open with it: "Your train looks stuck between Duisburg and Arnhem: its arrival slipped from 16:59 to 17:13 in the last 15 minutes." Treat the official arrival as the earliest possible one, not as the prediction. Don't guess when it will move.
+- `losing-time`: one look shows that the train lost time on this stretch, not whether it still stands. Say so. Then offer to check again in about 5 minutes, or do it yourself if you can run a task later: call `get_train_status` with the same `tripId`, and the two looks are compared.
+- `no-sign`: say nothing about it. It doesn't prove the train is moving.
+
+If someone on board says the train is standing still, believe them over the data.
+
+`sourcesDisagree` appears when two sources differ by 10+ minutes at the user's stop, mostly on trains that cross a border. Give both figures and the range: "The German source says 40 min late, the Dutch one 63, so expect 40–65." State neither as fact. For stops abroad, that country's own source has often been closer.
+
 ### Signal 0b: how likely is it on time?
 
 `get_train_status` returns `odds` for the stop where the user gets off (pass `exitLat`/`exitLon` if you know it), else where they board. "On time" is DB's own rule: less than 6 minutes late. The diagram shows it under "How likely on time at …".
@@ -121,8 +133,6 @@ When the user's train is 10+ minutes late, `get_train_status` also returns `culp
 - `otherFaults`: trains of the same line with a fault, possibly running the other way. Mention only as a possibility.
 - `notices`: DB's texts for this line. They may be about other trains; don't present one as the reason unless it clearly fits.
 - `none-found`: say the train holding it up couldn't be identified. Freight trains and many trains abroad are not in the data.
-
-When a train's estimate keeps sliding at each check (16:59, then 17:00, then 17:13 for a train that has not arrived), treat it as stuck: say the estimate is unreliable and give a wide range. If someone on board says it is standing still, believe them over the data.
 
 ### Signal 1d: outside Germany
 
@@ -216,6 +226,7 @@ When the user asks you to watch a train or a journey ("keep me posted", "tell me
 - The delay at their stop crosses 5, 10, 20, 30 or 60 minutes, in either direction.
 - The platform at their stop is different from the one you last reported.
 - A train or their stop is cancelled.
+- `stuck` turns to `looks-stuck`, or back to `no-sign` after that ("moving again").
 - A transfer drops under 5 minutes, becomes impossible, or becomes comfortable again.
 - Live data disappears (`realTime` turns false) or a check fails twice in a row.
 
