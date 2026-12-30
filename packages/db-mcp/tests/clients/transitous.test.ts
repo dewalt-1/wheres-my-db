@@ -289,13 +289,13 @@ describe("TransitousClient.getTrainsInArea", () => {
     expect(re1).toMatchObject({
       delayMinutes: 89,
       delayGainedOnSegmentMinutes: 0,
-      likelyStuck: false,
+      losingTime: false,
     });
     expect(re1?.lat).toBeGreaterThan(50.6);
     expect(re1?.lat).toBeLessThan(51.6);
   });
 
-  it("flags a train losing 10+ minutes between two stops as likelyStuck", async () => {
+  it("flags a train losing 10+ minutes between two stops as losingTime", async () => {
     const held = structuredClone(mapFixture.slice(2, 3));
     // Left on time, now predicted 12 minutes late at the next stop.
     held[0].scheduledArrival = "2026-11-13T12:33:00Z";
@@ -306,7 +306,7 @@ describe("TransitousClient.getTrainsInArea", () => {
       trainName: "S28",
       delayMinutes: 12,
       delayGainedOnSegmentMinutes: 12,
-      likelyStuck: true,
+      losingTime: true,
     });
   });
 
@@ -347,7 +347,7 @@ describe("TransitousClient.getTrainsInArea", () => {
     const trains = await new TransitousClient().getTrainsInArea(box);
     expect(trains).toHaveLength(1);
     // The German source comes first; the disagreement is flagged.
-    expect(trains[0]).toMatchObject({ fromStation: "Utrecht Centraal", delayMinutes: 164, likelyStuck: false, feedsDisagree: true });
+    expect(trains[0]).toMatchObject({ fromStation: "Utrecht Centraal", delayMinutes: 164, losingTime: false, feedsDisagree: true });
     // So the other record can be looked up for the user's own stop.
     expect(trains[0].otherTripId).toBe("20261117_16:38_nl-OpenOV_394269312");
   });
@@ -371,7 +371,7 @@ describe("TransitousClient.getTrainsInArea", () => {
   it("does not call a train stuck on a segment that skips cancelled stops", async () => {
     mswServer.use(http.get(`${BASE}/api/v5/map/trips`, () => HttpResponse.json([germanFeedDiverted])));
     const [train] = await new TransitousClient().getTrainsInArea(box);
-    expect(train).toMatchObject({ delayMinutes: 164, likelyStuck: false });
+    expect(train).toMatchObject({ delayMinutes: 164, losingTime: false });
   });
 });
 

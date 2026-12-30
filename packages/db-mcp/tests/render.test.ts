@@ -73,7 +73,7 @@ function train(over: Partial<TrainInArea>): TrainInArea {
     predictedDeparture: "2026-11-16T18:00:00Z", predictedArrival: "2026-11-16T18:10:00Z",
     progress: 0.5,
     delayGainedOnSegmentMinutes: 0,
-    likelyStuck: false,
+    losingTime: false,
     realTime: true,
     ...over,
   };
@@ -82,13 +82,13 @@ function train(over: Partial<TrainInArea>): TrainInArea {
 describe("renderLateTrains", () => {
   it("draws one line per train with its position between two stops", () => {
     const text = renderLateTrains(
-      [train({}), train({ trainName: "ICE 158", delayMinutes: 59, progress: 0, likelyStuck: true, fromStation: "Mönchengladbach Hbf", toStation: "Venlo" })],
+      [train({}), train({ trainName: "ICE 158", delayMinutes: 59, progress: 0, losingTime: true, fromStation: "Mönchengladbach Hbf", toStation: "Venlo" })],
       { trainsChecked: 40 },
     );
     expect(text.split("\n")).toEqual([
-      "2 of 40 trains late, 1 likely stuck",
+      "2 of 40 trains late, 1 losing time",
       "  +89 min  RE1 (26814)    Leverkusen Mitte ●━━━━▶━━━━○ Köln Mülheim",
-      "  +59 min  ICE 158        Mönchengladbach Hbf ●▶━━━━━━━━○ Venlo  ⚠ likely stuck",
+      "  +59 min  ICE 158        Mönchengladbach Hbf ●▶━━━━━━━━○ Venlo  ⚠ losing time",
     ]);
   });
 
@@ -106,6 +106,6 @@ describe("renderLateTrains", () => {
   });
 
   it("handles no late trains", () => {
-    expect(renderLateTrains([], { trainsChecked: 12 })).toBe("0 of 12 trains late, 0 likely stuck");
+    expect(renderLateTrains([], { trainsChecked: 12 })).toBe("0 of 12 trains late, 0 losing time");
   });
 });

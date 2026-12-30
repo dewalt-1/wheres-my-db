@@ -22,10 +22,10 @@ Knowing a train is "5 min late" isn't useful. Knowing that the 12-minute delay t
 It also draws the picture in plain text, so it shows up in any chat window or terminal:
 
 ```
-49 of 434 trains late, 4 likely stuck
+49 of 434 trains late, 4 losing time
   +53 min  RE4 (26422)    Neuss Hauptbahnhof ●━━━━▶━━━━○ MG Hbf /Europaplatz
-  +40 min  IC 2203        Düsseldorf Hbf ●━━━━▶━━━━○ Köln Hbf  ⚠ likely stuck
-  +30 min  ICE 628        Köln Messe/Deutz Bf ●━━▶━━━━━━○ Düsseldorf Hbf  ⚠ likely stuck
+  +40 min  IC 2203        Düsseldorf Hbf ●━━━━▶━━━━○ Köln Hbf  ⚠ losing time
+  +30 min  ICE 628        Köln Messe/Deutz Bf ●━━▶━━━━━━○ Düsseldorf Hbf  ⚠ losing time
 
 RE4 (26422) → Aachen, Hbf  (live)
  ●  Wuppertal Hbf                  14:57  on time
@@ -82,7 +82,7 @@ Both are independently testable. Both ship in this repo.
 - **You see both figures when two sources disagree.** Trains that cross a border are often reported by two countries. If the two differ by 10 minutes or more at your stop, you get both and the range: "German +40 min, Dutch +63 min. Expect about 40–65 min late."
 - **It looks for the train holding yours up.** When your train is 10+ minutes late, it checks the trains on the same stretch, which of them are really ahead of yours, and whether a fault is reported on one. It gives suspects with the evidence, says so when it can't tell, and doesn't blame trains queuing behind you.
 - **Live data for every kind of train.** Train data comes from [Transitous](https://transitous.org), an open, community-run service built on public timetable and realtime feeds. It covers long-distance, regional, S-Bahn, U-Bahn and tram, with the delay at every stop of a run.
-- **Late and stuck trains in an area.** One tool lists the trains currently running late around a point, with an estimated position, and flags those losing 10+ minutes between two stops as likely stuck.
+- **Late trains in an area.** One tool lists the trains currently running late around a point, with an estimated position, and marks those losing 10+ minutes between two stops.
 - **Optional DB notices.** With a free DB API key, answers also show what DB has posted for your train at your stop: delay reasons ("Repair to a signal"), missing catering, missing coaches, bike spaces, construction work. See [Using the DB API](#using-the-db-api-optional).
 - **Weather context.** A separate client asks DWD (Deutscher Wetterdienst) for the official warnings covering a station's exact location, so the agent can explain delays and check conditions for a planned trip.
 - **The skill is honest about uncertainty.** Delay predictions are rounded to 5-minute buckets ("about 10–15 minutes late") because precision would be theater. It says which signals it used, what could change, and when it only has timetable data.

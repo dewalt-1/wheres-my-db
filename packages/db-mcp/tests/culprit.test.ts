@@ -12,7 +12,7 @@ const status = {
 } as TrainStatus;
 const train = (over: Partial<TrainInArea>) =>
   ({ tripId: "o", trainName: "RE19", mode: "REGIONAL_RAIL", fromStation: "X", toStation: "Y", fromLat: 51.3, fromLon: 7, toLat: 51.4, toLon: 7,
-    predictedDeparture: "", predictedArrival: "", delayMinutes: 20, lat: 51.35, lon: 7, progress: 0.5, delayGainedOnSegmentMinutes: 0, likelyStuck: false, realTime: true, ...over }) as TrainInArea;
+    predictedDeparture: "", predictedArrival: "", delayMinutes: 20, lat: 51.35, lon: 7, progress: 0.5, delayGainedOnSegmentMinutes: 0, losingTime: false, realTime: true, ...over }) as TrainInArea;
 
 describe("trainsOnStretch", () => {
   const found = (over: Partial<TrainInArea>) => trainsOnStretch(status, 0, 1, [train(over)]).length;

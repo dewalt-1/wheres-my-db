@@ -131,11 +131,10 @@ export interface TrainInArea {
   /** Minutes of delay added between the last stop and the next one. */
   delayGainedOnSegmentMinutes: number;
   /**
-   * True when the train is losing 10+ minutes between two stops, i.e. it is
-   * probably held or crawling right now. An inference from live predictions,
-   * not a confirmed standstill.
+   * True when the train is losing 10+ minutes between two stops. It may be
+   * held, or it may have been slow and be moving again: one look can't tell.
    */
-  likelyStuck: boolean;
+  losingTime: boolean;
   /** Two feeds report this run and give clearly different delays or positions. */
   feedsDisagree?: boolean;
   /** The same run's live record in another feed. */
@@ -167,7 +166,7 @@ export interface LineAhead {
     /** The station it is closest to now. */
     nearStation: string;
     delayMinutes: number;
-    likelyStuck: boolean;
+    losingTime: boolean;
   };
   /** likely: both trains use the same kind of tracks. possible: they may run on separate tracks. */
   confidence?: "likely" | "possible";

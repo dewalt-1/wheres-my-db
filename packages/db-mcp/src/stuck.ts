@@ -18,7 +18,7 @@ const MAX_GAP_MINUTES = 60;
 
 /** "Losing time": this much longer than planned on one stretch or at one platform. */
 const OVERDUE_MINUTES = 5;
-/** Or expected to lose this much there: the same limit as `likelyStuck` in the area list. */
+/** Or expected to lose this much there: the same limit as `losingTime` in the area list. */
 const LOSING_MINUTES = 10;
 
 const MINUTE = 60_000;

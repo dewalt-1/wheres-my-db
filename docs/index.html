@@ -74,7 +74,7 @@
 const API = "https://api.transitous.org";
 const TILES = "https://tiles.openfreemap.org";
 const RAIL = new Set(["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN", "SUBWAY", "TRAM"]);
-const STUCK_GAIN_MIN = 10;
+const LOSING_TIME_MIN = 10;
 const REFRESH_MS = 60000;
 const KM_PER_DEG = 111;
 
@@ -199,7 +199,7 @@ function addOverlays(map) {
     paint: { "circle-radius": ["case", ["get", "mine"], 8, 4.5], "circle-color": ["case", ["get", "passed"], C.route, C.dot],
       "circle-stroke-color": C.route, "circle-stroke-width": ["case", ["get", "mine"], 3.5, 2] } });
 
-  map.addLayer({ id: "trains-stuck", type: "circle", source: "trains", filter: ["get", "stuck"],
+  map.addLayer({ id: "trains-losing", type: "circle", source: "trains", filter: ["get", "losing"],
     paint: { "circle-radius": 12, "circle-opacity": 0, "circle-stroke-color": C.very, "circle-stroke-width": 2 } });
   map.addLayer({ id: "trains", type: "circle", source: "trains",
     paint: { "circle-radius": ["case", ["get", "big"], 8, [">=", ["get", "delay"], 5], 5.5, 3],
@@ -317,7 +317,7 @@ async function showTrain(mapReady, tripId, refit) {
     const label = i === mine ? `${r.name}\n${r.cancelled ? "stop cancelled" : delayText(r.delay)}` : r.name;
     return point(r.lon, r.lat, { label, mine: i === mine, passed: r.passed, rank: i === mine ? 0 : key ? 1 : 5 });
   })));
-  map.getSource("trains").setData(points(train ? [point(train[0], train[1], { delay: rows[next >= 0 ? next : rows.length - 1].delay, big: true, stuck: false, label: name })] : []));
+  map.getSource("trains").setData(points(train ? [point(train[0], train[1], { delay: rows[next >= 0 ? next : rows.length - 1].delay, big: true, losing: false, label: name })] : []));
 
   if (refit) {
     // Frame the part that matters: from the train to the user's stop. Otherwise the whole route.
@@ -346,17 +346,17 @@ async function showArea(mapReady, lat, lon, radiusKm, minDelay) {
     const dep = Date.parse(seg.departure), arr = Date.parse(seg.arrival);
     const progress = arr > dep ? Math.min(1, Math.max(0, (now - dep) / (arr - dep))) : 0;
     const delay = minutes(seg.scheduledArrival, seg.arrival);
-    const stuck = delay - minutes(seg.scheduledDeparture, seg.departure) >= STUCK_GAIN_MIN;
+    const losing = delay - minutes(seg.scheduledDeparture, seg.departure) >= LOSING_TIME_MIN;
     const name = seg.trips[0].displayName || seg.mode;
     const [x, y] = along(decodePolyline(seg.polyline, 5), progress);
-    const train = point(x, y, { tripId: seg.trips[0].tripId, name, delay, stuck, big: false, to: seg.to?.name || "", label: delay >= 15 ? `${name} +${delay}` : "" });
+    const train = point(x, y, { tripId: seg.trips[0].tripId, name, delay, losing, big: false, to: seg.to?.name || "", label: delay >= 15 ? `${name} +${delay}` : "" });
     if (!byTrip.has(train.properties.tripId) || (now >= dep && now <= arr)) byTrip.set(train.properties.tripId, train);
   }
   const trains = [...byTrip.values()].sort((a, b) => a.properties.delay - b.properties.delay);
   const late = trains.filter((t) => t.properties.delay >= minDelay).length;
-  const stuck = trains.filter((t) => t.properties.stuck).length;
+  const losing = trains.filter((t) => t.properties.losing).length;
   document.getElementById("area").innerHTML = `<div class="headline">${late} of ${trains.length} trains late</div>
-    <div class="meta">${stuck} likely stuck · updated ${hhmm(now)} · tap a train</div>`;
+    <div class="meta">${losing} losing time · updated ${hhmm(now)} · tap a train</div>`;
 
   const map = await mapReady;
   map.getSource("trains").setData(points(trains));
@@ -372,7 +372,7 @@ function areaCard(goTo) {
   summary.innerHTML = `<form class="row" id="search" autocomplete="off">
       <input type="search" id="q" placeholder="Search a station" aria-label="Station"><button type="submit">Go</button>
     </form><ul id="results"></ul><div id="area">Loading…</div>
-    <div class="legend"><span><i style="background:var(--late)"></i>5–14 min late</span><span><i style="background:var(--very-late)"></i>15+ min</span><span><i style="background:none;border:2px solid var(--very-late)"></i>likely stuck</span></div>`;
+    <div class="legend"><span><i style="background:var(--late)"></i>5–14 min late</span><span><i style="background:var(--very-late)"></i>15+ min</span><span><i style="background:none;border:2px solid var(--very-late)"></i>losing time</span></div>`;
   const input = document.getElementById("q");
   const results = document.getElementById("results");
   let found = [];
@@ -485,7 +485,7 @@ function areaCard(goTo) {
       paused = true;
       document.getElementById("area").innerHTML = `<div class="title">${esc(t.name)}</div>
         <div class="headline ${delayClass(t.delay)}">${esc(capital(delayText(t.delay)))}${t.to ? ` at ${esc(t.to)}` : ""}</div>
-        <div class="meta">${t.stuck ? "Likely stuck: losing time between stops" : "Predicted for its next stop"}</div>
+        <div class="meta">${t.losing ? "Losing 10+ min between stops" : "Predicted for its next stop"}</div>
         <div class="actions"><button type="button" id="follow">Follow this train</button></div>`;
       document.getElementById("follow").onclick = () => {
         view.trip = t.tripId;

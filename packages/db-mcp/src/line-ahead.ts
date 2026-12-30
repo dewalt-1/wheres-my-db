@@ -139,7 +139,7 @@ export function analyseLineAhead(
       toStation: t.toStation,
       nearStation: t.progress < 0.5 ? t.fromStation : t.toStation,
       delayMinutes: t.delayMinutes,
-      likelyStuck: t.likelyStuck,
+      losingTime: t.losingTime,
     },
     confidence: sameKind ? "likely" : "possible",
     trainsAhead,
@@ -152,7 +152,7 @@ export function describeLineAhead(line: LineAhead): string | undefined {
     const official = line.officialDelayMinutes && line.officialDelayMinutes >= 1
       ? `Officially ${line.officialDelayMinutes} min late`
       : "Officially on time";
-    const what = line.cause.likelyStuck
+    const what = line.cause.losingTime
       ? "is held"
       : line.cause.delayMinutes >= 5
         ? `is running ${line.cause.delayMinutes} min late`

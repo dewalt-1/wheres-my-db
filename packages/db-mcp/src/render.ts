@@ -189,9 +189,9 @@ export function renderLateTrains(
   trains: TrainInArea[],
   summary: { trainsChecked: number },
 ): string {
-  const stuck = trains.filter((t) => t.likelyStuck).length;
+  const stuck = trains.filter((t) => t.losingTime).length;
   const lines = [
-    `${trains.length} of ${summary.trainsChecked} trains late, ${stuck} likely stuck`,
+    `${trains.length} of ${summary.trainsChecked} trains late, ${stuck} losing time`,
   ];
   if (trains.length === 0) return lines.join("\n");
 
@@ -199,7 +199,7 @@ export function renderLateTrains(
     const at = Math.min(TRACK_WIDTH - 1, Math.floor(train.progress * TRACK_WIDTH));
     const track = `${"━".repeat(at)}▶${"━".repeat(TRACK_WIDTH - 1 - at)}`;
     const delay = `+${train.delayMinutes}`.padStart(5);
-    const flag = [train.likelyStuck ? "⚠ likely stuck" : "", train.feedsDisagree ? "⚠ feeds disagree" : ""]
+    const flag = [train.losingTime ? "⚠ losing time" : "", train.feedsDisagree ? "⚠ feeds disagree" : ""]
       .filter(Boolean)
       .map((f) => `  ${f}`)
       .join("");

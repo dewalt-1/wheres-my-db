@@ -134,7 +134,7 @@ async function lookUpCulprit(
   try {
     const onStretch = trainsOnStretch(status, last, next, await client.getTrainsInArea(boxAround([mine, nextStop], 8)));
     const worst = [...onStretch]
-      .sort((a, b) => Number(b.likelyStuck) - Number(a.likelyStuck) || b.delayMinutes - a.delayMinutes)
+      .sort((a, b) => Number(b.losingTime) - Number(a.losingTime) || b.delayMinutes - a.delayMinutes)
       .slice(0, MAX_SUSPECTS);
     const suspects = await Promise.all(
       worst.map(async (train) => {

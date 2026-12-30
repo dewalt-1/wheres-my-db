@@ -21,7 +21,7 @@ const tally = {};
 for (const [name, [minLat, minLon, maxLat, maxLon]] of Object.entries(regions)) {
   const trains = await t.getTrainsInArea({ minLat, minLon, maxLat, maxLon });
   const trouble = trains
-    .filter((x) => !["TRAM", "SUBWAY"].includes(x.mode) && (x.likelyStuck || x.delayMinutes >= 15))
+    .filter((x) => !["TRAM", "SUBWAY"].includes(x.mode) && (x.losingTime || x.delayMinutes >= 15))
     .sort((a, b) => b.delayMinutes - a.delayMinutes)
     .slice(0, 3);
   console.log(`\n${name}: ${trains.length} trains, held or 15+ min late: ${trouble.map((x) => `${x.trainName} +${x.delayMinutes}`).join(", ") || "none"}`);

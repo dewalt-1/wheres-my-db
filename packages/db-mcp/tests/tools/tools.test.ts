@@ -134,7 +134,7 @@ describe("pass-through tools", () => {
     const blocker = {
       tripId: "other", trainName: "RE 5", mode: "REGIONAL_RAIL", fromStation: "B", toStation: "C",
       fromLat: 50.1, fromLon: 7, toLat: 50.2, toLon: 7, predictedDeparture: at(-5), predictedArrival: at(30),
-      delayMinutes: 20, lat: 50.12, lon: 7, progress: 0.2, delayGainedOnSegmentMinutes: 15, likelyStuck: true, realTime: true,
+      delayMinutes: 20, lat: 50.12, lon: 7, progress: 0.2, delayGainedOnSegmentMinutes: 15, losingTime: true, realTime: true,
     };
 
     it("asks for the trains around the stretch ahead and reports the hold-up in data and diagram", async () => {
@@ -190,7 +190,7 @@ describe("pass-through tools", () => {
       tripId: german.tripId, otherTripId: dutch.tripId, feedsDisagree: true, trainName: "ICE 124", mode: "HIGHSPEED_RAIL",
       fromStation: "Oberhausen Hbf", toStation: "Arnhem Centraal", fromLat: 51.47, fromLon: 7, toLat: 51.98, toLon: 7,
       predictedDeparture: at(-65), predictedArrival: at(7), delayMinutes: 40, lat: 51.9, lon: 7, progress: 0.9,
-      delayGainedOnSegmentMinutes: 32, likelyStuck: true, realTime: true,
+      delayGainedOnSegmentMinutes: 32, losingTime: true, realTime: true,
     };
     const build = (other: () => Promise<unknown>) => {
       const getTrainStatus = vi.fn(async (id: string) => (id === german.tripId ? german : other()));
@@ -256,7 +256,7 @@ describe("pass-through tools", () => {
       tripId: "20261123_15:50_de-DELFI_2", trainName: "RE19", mode: "REGIONAL_RAIL", fromStation: "Emmerich", toStation: "Elten",
       fromStopId: "de-DELFI_de:05154:36119", fromLat: 51.83, fromLon: 6.5, toLat: 51.86, toLon: 6.5,
       predictedDeparture: at(-20), predictedArrival: at(5), delayMinutes: 30, lat: 51.84, lon: 6.5, progress: 0.3,
-      delayGainedOnSegmentMinutes: 12, likelyStuck: true, realTime: true, ...over,
+      delayGainedOnSegmentMinutes: 12, losingTime: true, realTime: true, ...over,
     });
     const localTrip = (number: string, leftOberhausen: number) => ({ ...route(), name: "RE19", trainNumber: number, stopovers: [s("Oberhausen Hbf", "x", 51.47, leftOberhausen)] });
     const boardTrain = (number: string, causes: number[], disruptions: unknown[] = []) => ({
@@ -424,7 +424,7 @@ function train(name: string, delayMinutes: number): TrainInArea {
     predictedDeparture: "2026-11-16T18:00:00Z", predictedArrival: "2026-11-16T18:10:00Z",
     progress: 0.5,
     delayGainedOnSegmentMinutes: 0,
-    likelyStuck: false,
+    losingTime: false,
     realTime: true,
   };
 }
@@ -442,13 +442,13 @@ describe("get_late_trains tool", () => {
   });
 
   it("lists only the worst 20 but counts them all, so a big area does not overflow the agent", async () => {
-    const many = Array.from({ length: 200 }, (_, i) => ({ ...train(`T${i}`, 5 + i), mode: i % 4 ? "SUBURBAN" : "TRAM", likelyStuck: i < 3 }));
+    const many = Array.from({ length: 200 }, (_, i) => ({ ...train(`T${i}`, 5 + i), mode: i % 4 ? "SUBURBAN" : "TRAM", losingTime: i < 3 }));
     const res = await makeGetLateTrainsTool({ getTrainsInArea: vi.fn().mockResolvedValue(many) }).handler({ lat: 50.94, lon: 6.96 });
-    expect(res.data).toMatchObject({ trainsChecked: 200, lateCount: 200, likelyStuckCount: 3, lateByMode: { SUBURBAN: 150, TRAM: 50 } });
+    expect(res.data).toMatchObject({ trainsChecked: 200, lateCount: 200, losingTimeCount: 3, lateByMode: { SUBURBAN: 150, TRAM: 50 } });
     expect(res.data.lateTrains).toHaveLength(20);
     expect(res.data.lateTrains[0]).toMatchObject({ trainName: "T199", delayMinutes: 204 });
     expect(res.data.lateTrains[0]).not.toHaveProperty("fromLat");
-    expect(res.diagram).toContain("200 of 200 trains late, 3 likely stuck");
+    expect(res.diagram).toContain("200 of 200 trains late, 3 losing time");
     expect(JSON.stringify(res.data).length).toBeLessThan(8000);
   });
 

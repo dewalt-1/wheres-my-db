@@ -120,13 +120,13 @@ export function findCulprit(input: {
     const fault = number ? faults.get(number) : undefined;
     const evidence: string[] = [];
     if (fault) evidence.push(...[...fault].map((f) => `DB: ${f}`));
-    if (train.likelyStuck) evidence.push("appears held or crawling");
+    if (train.losingTime) evidence.push("losing 10+ min between two stops");
     else if (train.delayMinutes >= MIN_DELAY_TO_EXPLAIN) evidence.push("running late");
     if (order === "ahead") evidence.push("left before your train");
-    const held = train.likelyStuck || (order === "ahead" && train.delayMinutes >= MIN_DELAY_TO_EXPLAIN);
+    const held = train.losingTime || (order === "ahead" && train.delayMinutes >= MIN_DELAY_TO_EXPLAIN);
     // An S-Bahn and a mainline train often have their own tracks.
     const mixed = (train.mode === "SUBURBAN") !== (input.mode === "SUBURBAN");
-    if (!train.realTime || (!fault && (!held || (mixed && !train.likelyStuck)))) continue;
+    if (!train.realTime || (!fault && (!held || (mixed && !train.losingTime)))) continue;
     if (mixed) evidence.push("may use separate tracks");
     candidates.push({
       trainName: label,

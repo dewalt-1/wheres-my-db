@@ -41,8 +41,8 @@ const LONG_DISTANCE_MODES = ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"] as
 /** Train names that only ever run as long-distance trains. */
 const LONG_DISTANCE_NAME = /^(ICE|ECE|EC|IC|EN|NJ|RJX|RJ|TGV|FLX|THA|EST|ES)\s*\d/i;
 
-/** A train losing at least this much time between two stops is flagged likelyStuck. */
-const STUCK_MIN_GAIN_MINUTES = 10;
+/** A train losing at least this much time between two stops is flagged losingTime. */
+const LOSING_TIME_MINUTES = 10;
 /** A segment scheduled longer than this skips stops. */
 const MAX_STOP_TO_STOP_MINUTES = 60;
 const FEEDS_DISAGREE_MINUTES = 10;
@@ -600,7 +600,7 @@ export class TransitousClient {
         lon: fromLon + (toLon - fromLon) * progress,
         progress,
         delayGainedOnSegmentMinutes: gained,
-        likelyStuck: gained >= STUCK_MIN_GAIN_MINUTES && !skipsStops,
+        losingTime: gained >= LOSING_TIME_MINUTES && !skipsStops,
         realTime: seg.realTime === true,
       };
       // A trip can appear on several segments; keep the one in progress now.

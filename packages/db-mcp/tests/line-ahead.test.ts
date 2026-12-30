@@ -28,7 +28,7 @@ function other(over: Partial<TrainInArea> & { from: [string, number]; to: [strin
     fromStation: from[0], toStation: to[0], fromLat: from[1], fromLon: 7, toLat: to[1], toLon: 7,
     predictedDeparture: at(-5), predictedArrival: at(30),
     delayMinutes: 20, lat: (from[1] + to[1]) / 2, lon: 7, progress: 0.2,
-    delayGainedOnSegmentMinutes: 15, likelyStuck: true, realTime: true,
+    delayGainedOnSegmentMinutes: 15, losingTime: true, realTime: true,
     ...rest,
   };
 }
@@ -44,7 +44,7 @@ describe("analyseLineAhead", () => {
       atStation: "D",
       officialDelayMinutes: 5,
       estimatedDelayMinutes: { low: 20, high: 25 }, // 5 official + 15 extra
-      cause: { trainName: "RE 5", mode: "REGIONAL_RAIL", fromStation: "B", toStation: "C", nearStation: "B", delayMinutes: 20, likelyStuck: true },
+      cause: { trainName: "RE 5", mode: "REGIONAL_RAIL", fromStation: "B", toStation: "C", nearStation: "B", delayMinutes: 20, losingTime: true },
       confidence: "likely",
       trainsAhead: 1,
     });
@@ -84,7 +84,7 @@ describe("analyseLineAhead", () => {
   });
 
   it("hedges when an S-Bahn is ahead of a mainline train", () => {
-    const sBahn = other({ from: B, to: C, mode: "SUBURBAN", trainName: "S 6", likelyStuck: false, delayMinutes: 0 });
+    const sBahn = other({ from: B, to: C, mode: "SUBURBAN", trainName: "S 6", losingTime: false, delayMinutes: 0 });
     const result = analyseLineAhead(yours, 3, [sBahn], T0);
     expect(result).toMatchObject({ status: "held-up", confidence: "possible" });
     expect(describeLineAhead(result)).toContain("S 6 ahead is just ahead on the same line near B (it may use separate tracks)");

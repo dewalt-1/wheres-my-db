@@ -29,7 +29,7 @@ The goal is a more useful answer than the departure board gives: read the delay 
 | `find_train(name, stationId, time?)` | A named train or line on that station's board → `tripId`. |
 | `get_train_status(tripId)` | Every stop of one run with arrival/departure delay and platform. |
 | `plan_journey(fromStationId, toStationId, time?)` | Route options with live delays and flagged risky transfers. |
-| `get_late_trains(lat, lon, radiusKm?, minDelayMinutes?)` | Late and likely-stuck trains around a point. |
+| `get_late_trains(lat, lon, radiusKm?, minDelayMinutes?)` | Late trains around a point, and which are losing time right now. |
 | `get_weather_risk(lat, lon, atTime?)` | Official DWD weather warnings for that location. |
 
 Station ids and trip ids are opaque: pass them back exactly as received.
@@ -168,7 +168,7 @@ If an entry in `get_late_trains` says `feedsDisagree`, two data sources report t
 
 `get_late_trains` counts every late train (`lateCount`, `lateByMode`) but lists only the worst 20 in `lateTrains`; use the counts when you say how many are late.
 
-When one train is badly delayed, `get_late_trains` around its current area shows whether it is alone or part of a wider problem. Many late trains on one corridor suggests a line disruption and makes recovery unlikely. `likelyStuck: true` means a train is losing 10+ minutes between two stops right now; describe it as "appears to be held or crawling", never as a confirmed standstill.
+When one train is badly delayed, `get_late_trains` around its current area shows whether it is alone or part of a wider problem. Many late trains on one corridor suggests a line disruption and makes recovery unlikely. `losingTime: true` means a train is losing 10+ minutes between two stops. Say "losing time", not "stuck": it may be moving again already. To find out about one train, call `get_train_status` twice, about 5 minutes apart.
 
 ### Signal 5: weather (DWD warnings)
 
