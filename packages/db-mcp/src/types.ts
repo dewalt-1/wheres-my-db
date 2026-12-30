@@ -138,6 +138,8 @@ export interface TrainInArea {
   likelyStuck: boolean;
   /** Two feeds report this run and give clearly different delays or positions. */
   feedsDisagree?: boolean;
+  /** The same run's live record in another feed. */
+  otherTripId?: string;
   realTime: boolean;
 }
 
@@ -171,6 +173,39 @@ export interface LineAhead {
   confidence?: "likely" | "possible";
   /** Trains found ahead on the same stretch and direction. */
   trainsAhead?: number;
+}
+
+/**
+ * Signs that the user's train is standing still or crawling right now.
+ * status "looks-stuck": its expected time keeps moving later from look to
+ * look. An inference, never a confirmed standstill.
+ * status "losing-time": it lost time on this stretch, but one look can't tell
+ * whether it still stands; look again a few minutes later.
+ */
+export interface StuckSigns {
+  status: "looks-stuck" | "losing-time" | "no-sign" | "not-checked";
+  reason?: string;
+  /** "between Duisburg Hbf and Arnhem Centraal" or "at Köln Hbf" */
+  where?: string;
+  lastStop?: string;
+  nextStop?: string;
+  /** At a platform rather than between two stops. */
+  standing?: boolean;
+  /** Set when it has been here clearly longer than planned. */
+  minutesOnStretch?: number;
+  plannedMinutes?: number;
+  /** Set when the operator expects it to lose 10+ minutes here. */
+  losingMinutes?: number;
+  /** Its time at the next stop at an earlier look and now (ISO 8601), and how long ago that look was. */
+  slipped?: { from: string; to: string; minutes: number; inMinutes: number };
+}
+
+/** Two sources report the same train and differ clearly at a stop. */
+export interface SourcesDisagree {
+  atStation: string;
+  /** From the smaller to the larger figure, in steps of 5. */
+  delayMinutes: { low: number; high: number };
+  records: Array<{ source: string; delayMinutes: number }>;
 }
 
 /** A notice DB has attached to a train at a station. */

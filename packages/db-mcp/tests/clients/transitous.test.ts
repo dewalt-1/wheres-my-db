@@ -348,6 +348,8 @@ describe("TransitousClient.getTrainsInArea", () => {
     expect(trains).toHaveLength(1);
     // The German source comes first; the disagreement is flagged.
     expect(trains[0]).toMatchObject({ fromStation: "Utrecht Centraal", delayMinutes: 164, likelyStuck: false, feedsDisagree: true });
+    // So the other record can be looked up for the user's own stop.
+    expect(trains[0].otherTripId).toBe("20261117_16:38_nl-OpenOV_394269312");
   });
 
   it("does not merge two trains of one line from the same feed that started at the same time", async () => {

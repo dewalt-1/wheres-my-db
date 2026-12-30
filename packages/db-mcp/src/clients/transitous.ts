@@ -612,6 +612,7 @@ export class TransitousClient {
       const differ =
         Math.abs(kept.delayMinutes - dropped.delayMinutes) >= FEEDS_DISAGREE_MINUTES ||
         Math.abs(kept.fromLat - dropped.fromLat) > 0.01 || Math.abs(kept.fromLon - dropped.fromLon) > 0.01;
+      if (dropped.realTime && feedOf(kept.tripId) !== feedOf(dropped.tripId)) kept.otherTripId = dropped.tripId;
       // Say so, so nobody states either as fact.
       if (dropped.feedsDisagree || (kept.realTime && dropped.realTime && differ)) kept.feedsDisagree = true;
     });

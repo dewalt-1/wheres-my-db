@@ -30,6 +30,7 @@
   .headline { font-size: 19px; font-weight: 700; line-height: 1.25; margin: 4px 0 2px; }
   .headline.late { color: var(--late); } .headline.very { color: var(--very-late); } .headline.ok { color: var(--ok); }
   .meta { color: var(--muted); font-size: 13px; }
+  .stuck { color: var(--very-late); font-size: 14px; font-weight: 600; margin: 4px 0; }
   .row { display: flex; gap: 6px; margin-bottom: 8px; position: relative; }
   input[type=search] {
     flex: 1; min-width: 0; padding: 7px 10px; font: inherit; color: var(--ink);
@@ -241,6 +242,20 @@ function stopTable(rows, mine) {
   }).join("")}</table>`;
 }
 
+// While a train stands still, every refresh expects it later than the last one.
+// Same rule as the server's (packages/db-mcp/src/stuck.ts): 5+ minutes later
+// than at an earlier refresh, at half a minute per minute, and still moving.
+const looks = { trip: "", list: [] };
+function slipAt(tripId, rows, stop, now) {
+  if (looks.trip !== tripId) { looks.trip = tripId; looks.list = []; }
+  const slips = looks.list
+    .map((l) => ({ gap: (now - l.at) / 60000, min: Math.round((rows[stop]?.arriveAt - l.arrive[stop]) / 60000) }))
+    .filter((l) => l.gap >= 4 && l.gap <= 60);
+  looks.list = looks.list.filter((l) => now - l.at <= 3600000).concat({ at: now, arrive: rows.map((r) => r.arriveAt) });
+  const moving = (l) => l.min >= l.gap * 0.5;
+  return slips.length && moving(slips[slips.length - 1]) ? slips.find((l) => l.min >= 5 && moving(l)) : undefined;
+}
+
 async function showTrain(mapReady, tripId, refit) {
   const notFound = "That train run was not found. It may have finished, or the link is from another day.";
   const leg = (await getJson("/api/v5/trip", { tripId }).catch(() => { throw new Error(notFound); })).legs?.[0];
@@ -278,12 +293,15 @@ async function showTrain(mapReady, tripId, refit) {
     : last === -1 ? `Not departed yet from ${rows[0].name}`
     : next === -1 ? "Arrived at its last stop"
     : `Now between ${rows[last].name} and ${rows[next].name}`;
+  const ahead = rows.findIndex((r, i) => i > last && !r.cancelled);
+  const slip = leg.realTime && last >= 0 && ahead >= 0 ? slipAt(tripId, rows, ahead, now) : undefined;
   const facts = [where];
   if (end !== rows[rows.length - 1] && !leg.cancelled) facts.unshift(`Ends early at ${end.name}`);
   if (mine >= 0 && !onBoard && !focus.cancelled && focus.platform) facts.unshift(`Platform ${focus.platform}`);
   if (onBoard) facts.unshift(`Already left ${rows[mine].name}`);
   summary.innerHTML = `<div class="title">${esc(name)} → ${esc(to)}</div>
     <div class="headline ${leg.cancelled || focus.cancelled ? "very" : delayClass(focus.delay)}">${leg.cancelled ? "This run is cancelled" : esc(headline)}</div>
+    ${slip ? `<div class="stuck">Looks stuck: its arrival at ${esc(rows[ahead].name)} slipped ${slip.min} min in the last ${Math.round(slip.gap)} min</div>` : ""}
     <div class="meta">${facts.map(esc).join(" · ")}</div>
     <div class="meta">Updated ${hhmm(now)}</div>
     <div class="actions"><button id="toggle" aria-expanded="${stopsEl.classList.contains("open")}">All stops</button></div>`;

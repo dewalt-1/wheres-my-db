@@ -42,6 +42,7 @@ describe("pass-through tools", () => {
       lineAhead: { status: "not-checked", reason: "Area data unavailable" },
       countries: { status: "not-checked", reason: "Country lookup unavailable" },
       culprit: { status: "not-checked", reason: "Area data unavailable" },
+      stuck: { status: "not-checked", reason: "The train is not under way" },
     });
     expect(res.diagram).toContain("ICE 1 → Berlin");
     expect(res.mapUrl).toBe("https://dewalt-1.github.io/wheres-my-db/?trip=t");
@@ -147,6 +148,13 @@ describe("pass-through tools", () => {
       expect(res.diagram).toContain("Officially 5 min late at D; RE 5 ahead is held near B, so expect about 20–25 min late.");
     });
 
+    it("still checks the line ahead for someone on board, past the stop where they boarded", async () => {
+      const getTrainsInArea = vi.fn().mockResolvedValue([{ ...blocker, fromStation: "A", toStation: "B", fromLat: 50.0, toLat: 50.1 }]);
+      const tool = makeGetTrainStatusTool({ getTrainStatus: vi.fn().mockResolvedValue(status), getTrainsInArea });
+      const res = await tool.handler({ tripId: "yours", boardLat: 50.0, boardLon: 7 });
+      expect(res.data.lineAhead).toMatchObject({ status: "held-up", atStation: "B" });
+    });
+
     it("keeps the train answer when the area lookup fails", async () => {
       const getTrainsInArea = vi.fn().mockRejectedValue(new ProviderError("transitous map/trips timed out", "transitous", "timeout"));
       const tool = makeGetTrainStatusTool({ getTrainStatus: vi.fn().mockResolvedValue(status), getTrainsInArea });
@@ -161,6 +169,66 @@ describe("pass-through tools", () => {
       const res = await tool.handler({ tripId: "yours", boardLat: 50.3, boardLon: 7 });
       expect(res.data.lineAhead).toEqual({ status: "not-checked", reason: "No live data for this train" });
       expect(getTrainsInArea).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("get_train_status: a train that stands still", () => {
+    const T0 = Date.now();
+    const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+    const s = (name: string, lat: number, due: number, late: number) => ({
+      stationName: name, stationId: name, lat, lon: 7, cancelled: false, alerts: [],
+      scheduledArrival: at(due), scheduledDeparture: at(due + 2), predictedArrival: at(due + late), predictedDeparture: at(due + 2 + late),
+      arrivalDelayMinutes: late, departureDelayMinutes: late,
+    });
+    // Left Oberhausen 65 minutes ago for a run of 40; the Dutch record is less hopeful.
+    const german = {
+      tripId: "20261123_13:34_de-DELFI_1", name: "ICE 124", headsign: "Amsterdam", mode: "HIGHSPEED_RAIL", realTime: true, cancelled: false, alerts: [],
+      stopovers: [s("Oberhausen Hbf", 51.47, -75, 8), s("Arnhem Centraal", 51.98, -33, 40), s("Amsterdam Centraal", 52.38, 30, 40)],
+    };
+    const dutch = { ...german, tripId: "20261123_13:34_nl-OpenOV_2", stopovers: [s("Arnhem Centraal", 51.98, -33, 66), s("Amsterdam Centraal", 52.38, 30, 63)] };
+    const inArea = {
+      tripId: german.tripId, otherTripId: dutch.tripId, feedsDisagree: true, trainName: "ICE 124", mode: "HIGHSPEED_RAIL",
+      fromStation: "Oberhausen Hbf", toStation: "Arnhem Centraal", fromLat: 51.47, fromLon: 7, toLat: 51.98, toLon: 7,
+      predictedDeparture: at(-65), predictedArrival: at(7), delayMinutes: 40, lat: 51.9, lon: 7, progress: 0.9,
+      delayGainedOnSegmentMinutes: 32, likelyStuck: true, realTime: true,
+    };
+    const build = (other: () => Promise<unknown>) => {
+      const getTrainStatus = vi.fn(async (id: string) => (id === german.tripId ? german : other()));
+      return { getTrainStatus, tool: makeGetTrainStatusTool({ getTrainStatus, getTrainsInArea: vi.fn().mockResolvedValue([inArea]) } as never) };
+    };
+    const onBoard = { tripId: german.tripId, boardLat: 51.47, boardLon: 7, exitLat: 52.38, exitLon: 7 };
+
+    it("leads the diagram with the warning and the range between the two sources", async () => {
+      const res = await build(async () => dutch).tool.handler(onBoard);
+      expect(res.data.stuck).toMatchObject({ status: "losing-time", where: "between Oberhausen Hbf and Arnhem Centraal", minutesOnStretch: 65, plannedMinutes: 40 });
+      expect(res.data.sourcesDisagree).toMatchObject({ atStation: "Amsterdam Centraal", delayMinutes: { low: 40, high: 65 } });
+      expect(res.diagram?.split("\n").slice(1, 5)).toEqual([
+        "⚠ Losing time between Oberhausen Hbf and Arnhem Centraal:",
+        " • Left Oberhausen Hbf 65 min ago; the timetable gives 40 min to Arnhem Centraal",
+        " • One look can't tell if it's standing still: ask again in 5 minutes",
+        "Sources disagree at Amsterdam Centraal: German +40 min, Dutch +63 min. Expect about 40–65 min late.",
+      ]);
+    });
+
+    it("keeps the rest of the answer when the other source's record fails", async () => {
+      const res = await build(async () => { throw new ProviderError("gone", "transitous", "not_found"); }).tool.handler(onBoard);
+      expect(res.data.sourcesDisagree).toBeUndefined();
+      expect(res.data.lineAhead.status).toBe("clear");
+      expect(res.data.stuck.status).toBe("losing-time");
+    });
+
+    it("remembers earlier looks at the same train", async () => {
+      vi.useFakeTimers({ now: T0 - 25 * 60_000, toFake: ["Date"] });
+      try {
+        const early = { ...german, stopovers: [german.stopovers[0], s("Arnhem Centraal", 51.98, -33, 10), german.stopovers[2]] };
+        const getTrainStatus = vi.fn().mockResolvedValueOnce(early).mockResolvedValue(german);
+        const tool = makeGetTrainStatusTool({ getTrainStatus });
+        expect((await tool.handler({ tripId: german.tripId })).data.stuck.status).toBe("no-sign");
+        vi.setSystemTime(T0);
+        expect((await tool.handler({ tripId: german.tripId })).data.stuck.slipped).toMatchObject({ from: at(-23), to: at(7), minutes: 30 });
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

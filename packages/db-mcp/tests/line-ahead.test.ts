@@ -90,6 +90,11 @@ describe("analyseLineAhead", () => {
     expect(describeLineAhead(result)).toContain("S 6 ahead is just ahead on the same line near B (it may use separate tracks)");
   });
 
+  it("never takes the train's own record from another source for a train ahead", () => {
+    const own = other({ from: B, to: C, tripId: "yours-elsewhere", otherTripId: "yours" });
+    expect(analyseLineAhead(yours, 3, [own], T0)).toMatchObject({ status: "clear", trainsAhead: 0 });
+  });
+
   it("does not check a stop the train has already left, or a cancelled run", () => {
     expect(analyseLineAhead(yours, 0, [], T0)).toEqual({ status: "not-checked", reason: "The train has already left that stop" });
     expect(analyseLineAhead({ ...yours, cancelled: true }, 3, [], T0).status).toBe("not-checked");

@@ -10,6 +10,8 @@ import { ProviderError } from "../errors.js";
 import { trainMapUrl } from "../map-link.js";
 import { renderTrainStrip } from "../render.js";
 import { analyseLineAhead, boxAround, lastPassedIndex, stretchAhead } from "../line-ahead.js";
+import { compareSources, otherRecordOf } from "../second-source.js";
+import { EstimateMemory, stuckSigns } from "../stuck.js";
 import type {
   Culprit,
   LineAhead,
@@ -18,7 +20,9 @@ import type {
   RouteChanges,
   RouteCountries,
   SourcedResponse,
+  SourcesDisagree,
   Stopover,
+  StuckSigns,
   TrainInArea,
   TrainNotices,
   TrainStatus,
@@ -35,6 +39,10 @@ export type NoticeSource = Pick<OpenBoardsClient, "getNoticesForTrain" | "getBoa
 };
 
 export type TrainStatusResult = TrainStatus & {
+  /** Signs that the train stands still or crawls right now. Needs no DB key. */
+  stuck: StuckSigns;
+  /** Set when two sources differ by 10+ minutes where the user gets off or boards. */
+  sourcesDisagree?: SourcesDisagree;
   /** How likely the train is on time where the user boards or gets off. */
   odds: OnTimeOdds;
   /** Cancelled stops: is the user's one, does the train end early? */
@@ -206,22 +214,45 @@ async function lookUpDbCauses(
   return { boards, ownReasons };
 }
 
-/** Check the trains ahead; failures never break the train answer. */
-async function lookUpLineAhead(client: TrainSource, status: TrainStatus, boarding: number | undefined): Promise<LineAhead> {
-  if (!client.getTrainsInArea) return { status: "not-checked", reason: "Area data unavailable" };
-  if (!status.realTime) return { status: "not-checked", reason: "No live data for this train" };
-  const now = Date.now();
+/** The stop an answer is about: the user's, if the train still has to get there, else the last one it serves. */
+function stopThatMatters(status: TrainStatus, wanted: number | undefined, now: number): number | undefined {
   const last = lastPassedIndex(status.stopovers, now);
-  // Estimate for the user's stop; without one, for the next stop.
-  const target = boarding ?? Math.min(last + 1, status.stopovers.length - 1);
-  if (status.stopovers[target].cancelled) return { status: "not-checked", reason: "The train does not stop there" };
-  if (target <= last) return { status: "not-checked", reason: "The train has already left that stop" };
+  if (wanted !== undefined && wanted > last) return wanted;
+  return status.stopovers.map((s, i) => (s.cancelled ? -1 : i)).filter((i) => i > last).pop();
+}
+
+/**
+ * Check the trains ahead, and this train's own record from a second source
+ * if there is one. Failures never break the train answer.
+ */
+async function lookUpAhead(
+  client: TrainSource,
+  status: TrainStatus,
+  boarding: number | undefined,
+  matters: number | undefined,
+  now: number,
+): Promise<{ lineAhead: LineAhead; sourcesDisagree?: SourcesDisagree }> {
+  const notChecked = (reason: string) => ({ lineAhead: { status: "not-checked" as const, reason } });
+  if (!client.getTrainsInArea) return notChecked("Area data unavailable");
+  if (!status.realTime) return notChecked("No live data for this train");
+  const last = lastPassedIndex(status.stopovers, now);
+  // Estimate for the stop where the user boards; without one, or once on
+  // board, for the next stop.
+  const target = boarding !== undefined && boarding > last ? boarding : last + 1;
+  if (target >= status.stopovers.length) return notChecked("The run is over");
+  if (status.stopovers[target].cancelled) return notChecked("The train does not stop there");
   try {
-    const box = boxAround(stretchAhead(status, target, now));
-    const others = await client.getTrainsInArea(box);
-    return analyseLineAhead(status, target, others, now);
+    const others = await client.getTrainsInArea(boxAround(stretchAhead(status, target, now)));
+    const lineAhead = analyseLineAhead(status, target, others, now);
+    const otherId = otherRecordOf(status.tripId, others);
+    if (!otherId || matters === undefined) return { lineAhead };
+    const other = await client.getTrainStatus(otherId).catch((err) => {
+      if (err instanceof ProviderError) return undefined;
+      throw err;
+    });
+    return { lineAhead, sourcesDisagree: other && compareSources(status, other, matters) };
   } catch (err) {
-    if (err instanceof ProviderError) return { status: "not-checked", reason: err.message };
+    if (err instanceof ProviderError) return notChecked(err.message);
     throw err;
   }
 }
@@ -233,15 +264,11 @@ async function lookUpOdds(
   client: TrainSource,
   store: PunctualityStore | undefined,
   status: TrainStatus,
-  target: number | undefined,
+  index: number | undefined,
   now: number,
 ): Promise<OnTimeOdds> {
-  const last = lastPassedIndex(status.stopovers, now);
-  // Where the user gets off, else where they board, else the end of the run.
-  const served = status.stopovers.map((s, i) => (s.cancelled ? -1 : i)).filter((i) => i > last);
-  const index = target !== undefined && target > last ? target : served[served.length - 1];
   const stop = index === undefined ? undefined : status.stopovers[index];
-  if (!stop) return { status: "unknown", reason: "The run is over" };
+  if (index === undefined || !stop) return { status: "unknown", reason: "The run is over" };
   if (kindOf(status.mode)) {
     return store ? onTimeOdds(status, index, store, now) : { status: "unknown", atStation: stop.stationName, reason: "No punctuality data installed" };
   }
@@ -333,6 +360,7 @@ export function makeGetTrainStatusTool(
   notices?: NoticeSource,
   punctuality?: PunctualityStore,
 ) {
+  const estimates = new EstimateMemory();
   return {
     spec: {
       name: "get_train_status",
@@ -360,19 +388,27 @@ export function makeGetTrainStatusTool(
           : undefined;
       const exit = exitLat !== undefined && exitLon !== undefined ? nearestStopIndex(status.stopovers, { lat: exitLat, lon: exitLon }) : undefined;
       const now = Date.now();
-      const [boardingNotices, lineAhead, { countries }, culprit, odds] = await Promise.all([
+      const matters = stopThatMatters(status, exit ?? boarding, now);
+      const stuck = stuckSigns(status, now, estimates);
+      const [boardingNotices, { lineAhead, sourcesDisagree }, { countries }, culprit, odds] = await Promise.all([
         lookUpNotices(notices, status, boarding),
-        lookUpLineAhead(client, status, boarding),
+        lookUpAhead(client, status, boarding, matters, now),
         lookUpCountries(client, status, now),
         lookUpCulprit(client, notices, status, now),
-        lookUpOdds(client, punctuality, status, exit ?? boarding, now),
+        lookUpOdds(client, punctuality, status, matters, now),
       ]);
       // The route line is thousands of points: for the checks, not for the agent.
       const { path: _path, ...answer } = status;
       return {
-        data: { ...answer, routeChanges: routeChanges(status, boarding), odds, boardingNotices, lineAhead, countries, culprit },
+        data: {
+          ...answer,
+          routeChanges: routeChanges(status, boarding),
+          stuck,
+          ...(sourcesDisagree && { sourcesDisagree }),
+          odds, boardingNotices, lineAhead, countries, culprit,
+        },
         source: "transitous",
-        diagram: renderTrainStrip(status, now, boarding, boardingNotices, lineAhead, countries, culprit, odds),
+        diagram: renderTrainStrip(status, now, boarding, { stuck, sourcesDisagree, notices: boardingNotices, lineAhead, countries, culprit, odds }),
         mapUrl: trainMapUrl(status.tripId, boarding),
       };
     },

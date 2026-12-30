@@ -112,7 +112,7 @@ describe("onTimeOdds", () => {
   });
   it("shows chances in steps of 5, and the basis, in the diagram", () => {
     const status = run(ahead, { realTime: false });
-    const text = renderTrainStrip(status, T0, 0, undefined, undefined, undefined, undefined, onTimeOdds(status, 0, store, T0));
+    const text = renderTrainStrip(status, T0, 0, { odds: onTimeOdds(status, 0, store, T0) });
     expect(text).toMatch(/How likely on time at Köln Hbf:\n • Usually: about \d*[05]% within 5 min, about \d*[05]% within 15 min \(.*Sep–Nov 2026\)/);
     expect([percent(0.02), percent(0.33), percent(0.99)]).toEqual([0, 35, 100]);
   });
@@ -124,7 +124,7 @@ describe("lineNow", () => {
   it("counts the line's vehicles on the road and calls it that, not a probability", () => {
     const odds = lineNow(status, "Neumarkt", [tram("16", 0), tram("16", 3), tram("16", 12), tram("18", 40), tram("16", 0, false)]);
     expect(odds).toEqual({ status: "line-now", atStation: "Neumarkt", lineNow: { running: 3, onTime: 2, worstDelayMinutes: 12 } });
-    expect(renderTrainStrip(status, T0, undefined, undefined, undefined, undefined, undefined, odds)).toContain("Right now 2 of 3 on this line are within 5 min, the worst +12 min (no past data");
+    expect(renderTrainStrip(status, T0, undefined, { odds })).toContain("Right now 2 of 3 on this line are within 5 min, the worst +12 min (no past data");
   });
   it("says nothing with too few vehicles", () => expect(lineNow(status, "N", [tram("16", 0)]).status).toBe("unknown"));
 });

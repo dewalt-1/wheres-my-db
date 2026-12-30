@@ -26,6 +26,11 @@ function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }): n
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Two places that are the same station, whichever source they come from. */
+export function sameStop(a: { lat: number; lon: number }, b: { lat: number; lon: number }): boolean {
+  return km(a, b) <= SAME_STOP_KM;
+}
+
 const arrivalMs = (s: Stopover) => Date.parse(s.predictedArrival ?? s.predictedDeparture ?? "");
 const leftMs = (s: Stopover) => Date.parse(s.predictedDeparture ?? s.predictedArrival ?? "");
 
@@ -95,7 +100,7 @@ export function analyseLineAhead(
   let trainsAhead = 0;
   let worst: { extra: number; train: TrainInArea } | undefined;
   for (const other of others) {
-    if (other.tripId === status.tripId || NON_TRAIN_MODES.has(other.mode)) continue;
+    if (other.tripId === status.tripId || other.otherTripId === status.tripId || NON_TRAIN_MODES.has(other.mode)) continue;
     const from = indexNear({ lat: other.fromLat, lon: other.fromLon });
     const to = indexNear({ lat: other.toLat, lon: other.toLon });
     // Same direction, on the stretch the user's train still has to cover.

@@ -4,7 +4,19 @@
 
 import { describeLineAhead } from "./line-ahead.js";
 import { routeChanges } from "./route-changes.js";
-import type { Culprit, LineAhead, OnTimeOdds, RouteCountries, TrainInArea, TrainNotices, TrainStatus } from "./types.js";
+import { describeSources } from "./second-source.js";
+import { describeStuck } from "./stuck.js";
+import type {
+  Culprit,
+  LineAhead,
+  OnTimeOdds,
+  RouteCountries,
+  SourcesDisagree,
+  StuckSigns,
+  TrainInArea,
+  TrainNotices,
+  TrainStatus,
+} from "./types.js";
 
 const NAME_WIDTH = 30;
 const TRACK_WIDTH = 9;
@@ -85,6 +97,17 @@ function culpritLines(c: Culprit): string[] {
   return out;
 }
 
+/** What the checks found, drawn around the route. */
+export interface StripExtras {
+  stuck?: StuckSigns;
+  sourcesDisagree?: SourcesDisagree;
+  notices?: TrainNotices;
+  lineAhead?: LineAhead;
+  countries?: RouteCountries;
+  culprit?: Culprit;
+  odds?: OnTimeOdds;
+}
+
 /**
  * One train's route as a vertical line: ● stops already passed, ○ stops
  * ahead, ▼ where the train is now, with the delay at every stop.
@@ -93,11 +116,7 @@ export function renderTrainStrip(
   status: TrainStatus,
   now: number = Date.now(),
   boardingStopIndex?: number,
-  notices?: TrainNotices,
-  lineAhead?: LineAhead,
-  countries?: RouteCountries,
-  culprit?: Culprit,
-  odds?: OnTimeOdds,
+  { stuck, sourcesDisagree, notices, lineAhead, countries, culprit, odds }: StripExtras = {},
 ): string {
   const lines: string[] = [];
   const liveNote = status.realTime ? "live" : "timetable only, no live data";
@@ -112,6 +131,8 @@ export function renderTrainStrip(
   if (skipped.length > 0) {
     lines.push(`✕ Skips ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? ` and ${skipped.length - 4} more` : ""}`);
   }
+  if (stuck) lines.push(...describeStuck(stuck));
+  if (sourcesDisagree) lines.push(describeSources(sourcesDisagree));
 
   const passed = status.stopovers.map((stop) => {
     const leftAt = stop.predictedDeparture ?? stop.predictedArrival;
